@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/application/service/retriever"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/application/service/retriever"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 type faqStatusSyncPlan struct {

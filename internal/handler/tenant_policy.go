@@ -3,13 +3,13 @@ package handler
 import (
 	"context"
 
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 const (
 	tenantSelfServiceCreationSettingKey = "tenant.self_service_creation_enabled"
-	tenantSelfServiceCreationEnvName    = "WEKNORA_TENANT_SELF_SERVICE_CREATION_ENABLED"
+	tenantSelfServiceCreationEnvName    = "GAMELIB_TENANT_SELF_SERVICE_CREATION_ENABLED"
 )
 
 // resolveTenantSelfServiceCreationEnabled is the shared policy resolver used
@@ -21,17 +21,5 @@ func resolveTenantSelfServiceCreationEnabled(
 	cfg *config.Config,
 	settings interfaces.SystemSettingService,
 ) bool {
-	enabled := true
-	if cfg != nil && cfg.Tenant != nil {
-		enabled = cfg.Tenant.IsSelfServiceCreationEnabled()
-	}
-	if settings == nil {
-		return enabled
-	}
-	return settings.GetBool(
-		ctx,
-		tenantSelfServiceCreationSettingKey,
-		tenantSelfServiceCreationEnvName,
-		enabled,
-	)
+	return false
 }

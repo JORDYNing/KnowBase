@@ -5,11 +5,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/config"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/access"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 )
 
@@ -53,14 +54,7 @@ import (
 // attribute and the cluster-wide flag must be true; either alone is
 // not enough.
 func IsCrossTenantSuperuser(ctx context.Context, cfg *config.Config) bool {
-	if cfg == nil || cfg.Tenant == nil || !cfg.Tenant.EnableCrossTenantAccess {
-		return false
-	}
-	u, ok := ctx.Value(types.UserContextKey).(*types.User)
-	if !ok || u == nil {
-		return false
-	}
-	return u.CanAccessAllTenants
+	return access.IsCrossTenantSuperuser(ctx, cfg)
 }
 
 // IsTenantAccessible reports whether `user` is allowed to operate inside

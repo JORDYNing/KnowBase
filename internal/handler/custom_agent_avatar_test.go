@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/middleware"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/middleware"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -68,7 +68,7 @@ func TestCustomAgentAvatarAndErrorResponses(t *testing.T) {
 				agent: &types.CustomAgent{ID: "custom-1", Name: "old", Avatar: "🤖", TenantID: 1},
 				err:   tc.repoErr,
 			}
-			svc := service.NewCustomAgentService(repo, nil, nil, nil, nil, nil, nil, nil)
+			svc := service.NewCustomAgentService(repo, nil, nil, nil, nil, nil)
 			h := &CustomAgentHandler{service: svc}
 			router := gin.New()
 			router.Use(middleware.ErrorHandler())

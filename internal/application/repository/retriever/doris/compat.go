@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 )
 
 const envDorisCompatMode = "DORIS_COMPAT_MODE"

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/im"
 	"github.com/gin-gonic/gin"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 )
@@ -26,10 +26,10 @@ func TestMentionIDsBothTransports(t *testing.T) {
 			if err := json.Unmarshal([]byte(body), &event); err != nil {
 				t.Fatal(err)
 			}
-			ws := convertEvent(RegionFeishu, &event)
+			ws := convertEvent(RegionFeishu, "ou_bot", &event)
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest("POST", "/", strings.NewReader(body))
-			hook, err := (&Adapter{region: RegionFeishu}).ParseCallback(c)
+			hook, err := (&Adapter{region: RegionFeishu, botOpenID: "ou_bot"}).ParseCallback(c)
 			if err != nil || ws == nil || hook == nil {
 				t.Fatalf("%s: parse failure %v", msgType, err)
 			}

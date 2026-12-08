@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // stubSandboxResolver stands in for the per-config resolver. Its presence is

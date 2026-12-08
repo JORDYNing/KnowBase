@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/infrastructure/chunker"
+	"github.com/JORDYNing/KnowBase/internal/infrastructure/chunker"
 	"github.com/gin-gonic/gin"
 )
 

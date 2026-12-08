@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/Tencent/WeKnora/internal/application/access"
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/application/access"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -123,12 +123,31 @@ func RequireRole(min types.TenantRole, cfg *config.Config) gin.HandlerFunc {
 func RequireRoleOrSystemAdmin(min types.TenantRole, cfg *config.Config) gin.HandlerFunc {
 	requireRole := RequireRole(min, cfg)
 	return func(c *gin.Context) {
-		if types.IsSystemAdminFromContext(c.Request.Context()) {
+		ctx := c.Request.Context()
+		if types.IsSystemAdminFromContext(ctx) {
+			if !satisfiesWorkspaceRole(ctx, min, cfg) {
+				c.Request = c.Request.WithContext(
+					context.WithValue(ctx, types.SystemAdminBuiltinOnlyContextKey, true),
+				)
+			}
 			c.Next()
 			return
 		}
 		requireRole(c)
 	}
+}
+
+func satisfiesWorkspaceRole(ctx context.Context, minRole types.TenantRole, cfg *config.Config) bool {
+	if _, ok := types.TenantAPIKeyScopeFromContext(ctx); ok {
+		return true
+	}
+	if types.CallerFromContext(ctx).Role.HasPermission(minRole) {
+		return true
+	}
+	if IsCrossTenantSuperuser(ctx, cfg) {
+		return true
+	}
+	return !rbacEnforcementEnabled(cfg)
 }
 
 // RequireSystemAdmin returns a gin middleware that aborts the request with
@@ -199,15 +218,12 @@ func RequireSystemAdmin(cfg *config.Config) gin.HandlerFunc {
 // allowed KB scope remain mandatory. For human callers, decision order is:
 //  1. role >= min -> allow without running lookup.
 //  2. cross-tenant superuser -> allow without running lookup.
-//  3. enforcement off -> log, allow without running lookup. This is the
-//     critical rollout-safety guarantee: when EnableRBAC is false, the
-//     lookup is NEVER invoked, so dormant mode incurs zero extra DB
-//     roundtrips on hot per-resource mutation paths.
 //  4. lookup returns ErrResourceNotFound -> pass through; let the
 //     handler issue the proper 404.
 //  5. lookup returns other error -> 503 (transient/unexpected fault).
 //     Preserves observability instead of disguising server errors as 403.
-//  6. lookup returns the caller's user ID -> allow (ownership match).
+//  6. lookup returns the caller's user ID -> allow when role is at least
+//     access.CreatorRoleFloor (Contributor); a demoted creator gets 403.
 //  7. lookup returns "" (tenant-owned, no human creator) -> 403 (we
 //     already know role < min from step 1).
 //  8. lookup returns a non-empty creator that is not the caller -> 403.
@@ -248,13 +264,10 @@ func RequireOwnershipOrRole(min types.TenantRole, lookup CreatorLookup, cfg *con
 	}
 }
 
-// rbacEnforcementEnabled reports whether middleware should actually
-// reject failed checks. When the flag is off the middleware still runs
-// role-only checks (logging, fast paths), but rejection is downgraded
-// to a warning and ownership lookups are skipped entirely so the dormant
-// rollout window incurs no per-request DB cost.
+// rbacEnforcementEnabled is unconditional in the team workspace deployment.
+// Legacy configuration cannot disable role or ownership checks.
 func rbacEnforcementEnabled(cfg *config.Config) bool {
-	return cfg != nil && cfg.Tenant.IsRBACEnforced()
+	return true
 }
 
 // ErrOwnershipForbidden is returned by EvaluateOwnershipOrRole when the
@@ -315,12 +328,7 @@ func logOwnershipDecision(
 // helper backs the X-Tenant-ID gate in auth.go and the RequireRole /
 // RequireOwnershipOrRole guards above.
 
-// warnOnNilConfig emits a one-shot startup warning when a guard is
-// constructed with a nil-or-incomplete config. nil cfg makes
-// rbacEnforcementEnabled return false, which means an entire deployment
-// silently runs with RBAC disabled — usually because of a configuration
-// bug rather than an intentional choice. Operators should see a noisy
-// log line at boot pointing at the misconfiguration.
+// warnOnNilConfig reports missing configuration while checks remain enforced.
 var nilCfgWarnOnce sync.Once
 
 func warnOnNilConfig(cfg *config.Config) {
@@ -330,7 +338,7 @@ func warnOnNilConfig(cfg *config.Config) {
 	nilCfgWarnOnce.Do(func() {
 		logger.Errorf(context.Background(),
 			"[rbac] middleware constructed with nil/incomplete config "+
-				"(cfg=%v); enforcement is permanently disabled. This is "+
+				"(cfg=%v); strict role enforcement remains active. This is "+
 				"almost certainly a wiring bug.", cfg)
 	})
 }

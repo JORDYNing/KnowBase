@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 )
 
 // Middleware is a function that wraps an EventHandler

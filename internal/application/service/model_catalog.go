@@ -14,14 +14,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // ErrInvalidCatalog marks overlays rejected by validation or compilation.
@@ -51,7 +51,7 @@ type CatalogProviderView struct {
 // CatalogRevision is one earlier published overlay.
 type CatalogRevision struct {
 	Version   uint64          `json:"version"`
-	Overlay   json.RawMessage `json:"overlay"`
+	Overlay   json.RawMessage `json:"overlay" swaggertype:"object"`
 	UpdatedBy string          `json:"updated_by"`
 	UpdatedAt time.Time       `json:"updated_at"`
 }
@@ -62,7 +62,7 @@ type CatalogState struct {
 	AppliedVersion  uint64                `json:"applied_version"`
 	Version         uint64                `json:"version"`
 	Baseline        string                `json:"baseline"`
-	Overlay         json.RawMessage       `json:"overlay"`
+	Overlay         json.RawMessage       `json:"overlay" swaggertype:"object"`
 	History         []CatalogRevision     `json:"history"`
 	Builtin         []CatalogProviderView `json:"builtin"`
 	Deployment      []CatalogProviderView `json:"deployment"`
@@ -74,7 +74,7 @@ type CatalogState struct {
 type CatalogUpdate struct {
 	Version  uint64          `json:"version"`
 	Baseline string          `json:"baseline"`
-	Overlay  json.RawMessage `json:"overlay"`
+	Overlay  json.RawMessage `json:"overlay" swaggertype:"object"`
 }
 
 // ModelCatalogService persists console overlays independently of the mounted

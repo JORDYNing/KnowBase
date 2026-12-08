@@ -5,9 +5,9 @@ import (
 	stderrors "errors"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // PR 5 (#1303) — service-layer chain helper for the per-KB ownership

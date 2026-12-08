@@ -2,6 +2,13 @@
 
 文档解析、索引构建、摘要与问题生成、图谱提取、Wiki 生成、数据源同步及批量操作由任务系统调度。标准部署使用 [asynq](https://github.com/hibiken/asynq) 和 Redis；Lite 模式使用无 Redis 的执行器。两种模式共用任务处理逻辑，执行方式和运维能力有所不同。
 
+
+## 自动化与后台工作
+
+本文主要介绍文档、Wiki 等业务队列。v0.9.0 的自动化计划、协作智能体和后台 Shell 使用各自的运行生命周期：自动化由助手调度执行，审批等待可持久化，Shell 通过 `work_id` 查询与取消。服务中断后的不确定写入不会作为普通幂等入库任务自动重放。
+
+用户配置见[自动化](../03-features/27-automations.md)，接口见[后台任务](../04-api/02-api-chat.md#assistant-runtime)。
+
 ## 总体架构：双执行模式 {#_1-总体架构-双执行模式}
 
 Gamelib 有两种任务执行模式，通过部署形态选择：
@@ -25,9 +32,10 @@ Gamelib 有两种任务执行模式，通过部署形态选择：
 | 任务巡检数据源 | `asynq.Inspector` + 直接的 `LPos`/`ZRank`/`ZRevRank` 分页读取 | `internal/router/task_inspector.go` |
 | Wiki ingest 互斥锁 | `wiki:active:<kbID>`、finalize 锁、slug 锁均为 `SetNX` + TTL | `internal/application/service/wiki_ingest.go`、`wiki_ingest_batch.go` |
 | 多模态子任务计数器 | 图片子任务完成计数（DECR），最后一个 attempt 触发 finalize；Lite 模式改用进程内计数器 | `image_multimodal` 相关服务 |
+| 异步迁移/导入任务进度 | FAQ 导入、知识库复制、跨库文档移动的任务进度缓存（24h TTL）；Lite 模式回退为进程内缓存 | `internal/application/service/knowledge_faq_import.go`、`knowledge_clone_move.go` |
 | 限流 | 滑动窗口限流 ZSET（见可观测性文档） | `internal/ratelimit/limiter.go` |
 
-Redis 连接参数来自环境变量 `REDIS_ADDR` / `REDIS_USERNAME` / `REDIS_PASSWORD` / `REDIS_DB` / TLS 配置。读写超时由 `WEKNORA_REDIS_OP_TIMEOUT_MS` 控制，默认 500ms（写超时为其 2 倍以吸收队头阻塞）：
+Redis 连接参数来自环境变量 `REDIS_ADDR` / `REDIS_USERNAME` / `REDIS_PASSWORD` / `REDIS_DB` / TLS 配置。读写超时由 `GAMELIB_REDIS_OP_TIMEOUT_MS` 控制，默认 500ms（写超时为其 2 倍以吸收队头阻塞）：
 
 ```go
 // internal/router/task.go
@@ -85,12 +93,12 @@ opt := &asynq.RedisClientOpt{
 
 | Pool | 默认并发 | 消费队列（权重） | 配置键 / 环境变量 |
 | --- | --- | --- | --- |
-| `core` | 8 | `default`(1)、`chat_attachment`(3) | `asynq.core_concurrency` / `WEKNORA_ASYNQ_CORE_CONCURRENCY` |
-| `postprocess` | 2 | `postprocess`(1) | `asynq.postprocess_concurrency` / `WEKNORA_ASYNQ_POSTPROCESS_CONCURRENCY` |
-| `enrichment` | 12 | `summary`(2)、`multimodal`(1)、`graph`(1)、`question`(1)、`memory`(1) | `asynq.enrichment_concurrency` / `WEKNORA_ASYNQ_ENRICHMENT_CONCURRENCY` |
-| `maintenance` | 4 | `sync`(2)、`low`(1) | `asynq.maintenance_concurrency` / `WEKNORA_ASYNQ_MAINTENANCE_CONCURRENCY` |
-| `shared`（弹性层） | 6 | core + enrichment 中 `SharedWeight > 0` 的队列 | `asynq.shared_concurrency` / `WEKNORA_ASYNQ_SHARED_CONCURRENCY` |
-| `wiki` | 8 | `wiki`(1) | `asynq.wiki_concurrency` / `WEKNORA_WIKI_ASYNQ_CONCURRENCY` |
+| `core` | 8 | `default`(1)、`chat_attachment`(3) | `asynq.core_concurrency` / `GAMELIB_ASYNQ_CORE_CONCURRENCY` |
+| `postprocess` | 2 | `postprocess`(1) | `asynq.postprocess_concurrency` / `GAMELIB_ASYNQ_POSTPROCESS_CONCURRENCY` |
+| `enrichment` | 12 | `summary`(2)、`multimodal`(1)、`graph`(1)、`question`(1)、`memory`(1) | `asynq.enrichment_concurrency` / `GAMELIB_ASYNQ_ENRICHMENT_CONCURRENCY` |
+| `maintenance` | 4 | `sync`(2)、`low`(1) | `asynq.maintenance_concurrency` / `GAMELIB_ASYNQ_MAINTENANCE_CONCURRENCY` |
+| `shared`（弹性层） | 6 | core + enrichment 中 `SharedWeight > 0` 的队列 | `asynq.shared_concurrency` / `GAMELIB_ASYNQ_SHARED_CONCURRENCY` |
+| `wiki` | 8 | `wiki`(1) | `asynq.wiki_concurrency` / `GAMELIB_WIKI_ASYNQ_CONCURRENCY` |
 
 设计要点（源码注释均可佐证）：
 
@@ -101,7 +109,7 @@ opt := &asynq.RedisClientOpt{
 
 ### 容量估算与扩容 {#capacity-planning}
 
-旧聚合配置 `asynq.concurrency` / `WEKNORA_ASYNQ_CONCURRENCY` 已停用，存量部署应改为上表的各池配置。设置修改后需要重启服务。默认前五个池合计每实例 32 个 worker，Wiki 的 8 个另外计算。
+旧聚合配置 `asynq.concurrency` / `GAMELIB_ASYNQ_CONCURRENCY` 已停用，存量部署应改为上表的各池配置。设置修改后需要重启服务。默认前五个池合计每实例 32 个 worker，Wiki 的 8 个另外计算。
 
 可以用下面的估算作为起点，再以运行时面板和实际负载调整：
 
@@ -299,9 +307,9 @@ stateDiagram-v2
 
 ### 兜底：housekeeping 清扫 {#_7-3-兜底-housekeeping-清扫}
 
-`internal/application/service/knowledge_housekeeping.go`：cron 每 5 分钟（`0 */5 * * * *`）运行一轮，是 asynq 重试、死信回调、multimodal finalize 之外的最后防线（worker 被 kill 在 handler 中间、defer 没跑到等场景）。可用 `WEKNORA_HOUSEKEEPING_ENABLED=false` 关闭。
+`internal/application/service/knowledge_housekeeping.go`：cron 每 5 分钟（`0 */5 * * * *`）运行一轮，是 asynq 重试、死信回调、multimodal finalize 之外的最后防线（worker 被 kill 在 handler 中间、defer 没跑到等场景）。可用 `GAMELIB_HOUSEKEEPING_ENABLED=false` 关闭。
 
-阈值为 `max(1h, WEKNORA_DOCUMENT_PROCESS_TIMEOUT) + 10min`。每轮包含：
+阈值为 `max(1h, GAMELIB_DOCUMENT_PROCESS_TIMEOUT) + 10min`。每轮包含：
 
 | 清扫 | 对象 | 处理 |
 | --- | --- | --- |

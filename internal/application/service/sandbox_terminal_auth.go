@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	apprepo "github.com/JORDYNing/KnowBase/internal/application/repository"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // ErrTerminalAuthDenied is a definite authorization failure for an open

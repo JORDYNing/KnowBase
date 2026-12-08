@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/datasource"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/datasource"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 const (
-	userAgent       = "WeKnora-Seafile-Connector/1.0"
+	userAgent       = "Gamelib-Seafile-Connector/1.0"
 	apiTimeout      = 30 * time.Second
 	downloadTimeout = 120 * time.Second
 

@@ -3,7 +3,7 @@ package interfaces
 import (
 	"context"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // EvaluationService defines operations for evaluation tasks

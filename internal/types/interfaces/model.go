@@ -3,12 +3,12 @@ package interfaces
 import (
 	"context"
 
-	"github.com/Tencent/WeKnora/internal/models/asr"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/models/embedding"
-	"github.com/Tencent/WeKnora/internal/models/rerank"
-	"github.com/Tencent/WeKnora/internal/models/vlm"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models/asr"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/models/embedding"
+	"github.com/JORDYNing/KnowBase/internal/models/rerank"
+	"github.com/JORDYNing/KnowBase/internal/models/vlm"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // ModelService defines the model service interface

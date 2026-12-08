@@ -3,7 +3,7 @@ package im
 import (
 	"context"
 
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 )
 
 func (s *Service) saveIMFileAndReply(ctx context.Context, msg *IncomingMessage, channel *IMChannel, adapter Adapter) {

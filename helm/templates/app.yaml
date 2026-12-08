@@ -2,40 +2,55 @@
 Copyright 2025 Tencent
 SPDX-License-Identifier: MIT
 
-WeKnora Backend API Server Deployment and Service.
+Gamelib Backend API Server Deployment and Service.
 */}}
 {{- if .Values.app.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "weknora.fullname" . }}-app
+  name: {{ include "gamelib.fullname" . }}-app
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "weknora.componentLabels" (dict "component" "app" "context" .) | nindent 4 }}
+    {{- include "gamelib.componentLabels" (dict "component" "app" "context" .) | nindent 4 }}
 spec:
   replicas: {{ .Values.app.replicaCount }}
   selector:
     matchLabels:
-      {{- include "weknora.componentSelectorLabels" (dict "component" "app" "context" .) | nindent 6 }}
+      {{- include "gamelib.componentSelectorLabels" (dict "component" "app" "context" .) | nindent 6 }}
   strategy:
-    type: RollingUpdate
+    {{- $strategy := .Values.app.strategy | default dict }}
+    {{- $accessModes := .Values.dataFiles.persistence.accessModes | default (list "ReadWriteOnce") }}
+    {{- $defaultStrategyType := "RollingUpdate" }}
+    {{- if and .Values.dataFiles.persistence.enabled (not (has "ReadWriteMany" $accessModes)) }}
+    {{- $defaultStrategyType = "Recreate" }}
+    {{- end }}
+    {{- $strategyType := $strategy.type | default $defaultStrategyType }}
+    {{- if not (has $strategyType (list "RollingUpdate" "Recreate")) }}
+    {{- fail "app.strategy.type must be RollingUpdate or Recreate" }}
+    {{- end }}
+    type: {{ $strategyType }}
+    {{- if eq $strategyType "RollingUpdate" }}
     rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
+      {{- toYaml ($strategy.rollingUpdate | default (dict "maxSurge" 1 "maxUnavailable" 0)) | nindent 6 }}
+    {{- end }}
   template:
     metadata:
       labels:
-        {{- include "weknora.componentSelectorLabels" (dict "component" "app" "context" .) | nindent 8 }}
+        {{- include "gamelib.componentSelectorLabels" (dict "component" "app" "context" .) | nindent 8 }}
+      {{- with .Values.app.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
-      {{- include "weknora.imagePullSecrets" . | nindent 6 }}
-      serviceAccountName: {{ include "weknora.serviceAccountName" . }}
+      {{- include "gamelib.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "gamelib.serviceAccountName" . }}
       {{- with .Values.app.podSecurityContext | default .Values.global.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
         - name: app
-          image: {{ include "weknora.app.image" . }}
+          image: {{ include "gamelib.app.image" . }}
           imagePullPolicy: {{ .Values.app.image.pullPolicy }}
           {{- with .Values.app.securityContext }}
           securityContext:
@@ -57,37 +72,37 @@ spec:
             - name: DB_DRIVER
               value: "postgres"
             - name: DB_HOST
-              value: "postgres"
+              value: {{ include "gamelib.serviceName" (dict "component" "postgresql" "context" .) | quote }}
             - name: DB_PORT
               value: "5432"
             - name: DB_USER
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "weknora.secretName" . }}
+                  name: {{ include "gamelib.secretName" . }}
                   key: DB_USER
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "weknora.secretName" . }}
+                  name: {{ include "gamelib.secretName" . }}
                   key: DB_PASSWORD
             - name: DB_NAME
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "weknora.secretName" . }}
+                  name: {{ include "gamelib.secretName" . }}
                   key: DB_NAME
             # Redis configuration
             - name: REDIS_ADDR
-              value: "redis:6379"
+              value: {{ printf "%s:6379" (include "gamelib.serviceName" (dict "component" "redis" "context" .)) | quote }}
             - name: REDIS_USERNAME
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "weknora.secretName" . }}
+                  name: {{ include "gamelib.secretName" . }}
                   key: REDIS_USERNAME
                   optional: true
             - name: REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "weknora.secretName" . }}
+                  name: {{ include "gamelib.secretName" . }}
                   key: REDIS_PASSWORD
             - name: REDIS_DB
               value: "0"
@@ -99,12 +114,12 @@ spec:
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "weknora.secretName" . }}
+                  name: {{ include "gamelib.secretName" . }}
                   key: JWT_SECRET
             - name: SYSTEM_AES_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "weknora.secretName" . }}
+                  name: {{ include "gamelib.secretName" . }}
                   key: SYSTEM_AES_KEY
             # Retrieval & Storage
             - name: RETRIEVE_DRIVER
@@ -114,8 +129,15 @@ spec:
             - name: LOCAL_STORAGE_BASE_DIR
               value: {{ .Values.app.env.LOCAL_STORAGE_BASE_DIR | quote }}
             # Document reader
+            {{- if .Values.docreader.enabled }}
+            - name: GRPC_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gamelib.secretName" . }}
+                  key: GRPC_AUTH_TOKEN
+            {{- end }}
             - name: DOCREADER_ADDR
-              value: "docreader:50051"
+              value: {{ printf "%s:50051" (include "gamelib.serviceName" (dict "component" "docreader" "context" .)) | quote }}
             # Processing
             - name: AUTO_RECOVER_DIRTY
               value: {{ .Values.app.env.AUTO_RECOVER_DIRTY | quote }}
@@ -124,8 +146,8 @@ spec:
             # Docker sandbox is off unless the deployer opts in. A workspace
             # admin who can save a Docker config can create containers on
             # whatever Engine API this process can reach (often host root).
-            - name: WEKNORA_SANDBOX_DOCKER_ENABLED
-              value: {{ .Values.app.env.WEKNORA_SANDBOX_DOCKER_ENABLED | default "false" | quote }}
+            - name: GAMELIB_SANDBOX_DOCKER_ENABLED
+              value: {{ .Values.app.env.GAMELIB_SANDBOX_DOCKER_ENABLED | default "false" | quote }}
             {{- if .Values.neo4j.enabled }}
             # Neo4j configuration (for GraphRAG)
             # NEO4J_ENABLE 是知识图谱的唯一开关（Go 代码认它，不认 ENABLE_GRAPH_RAG）。
@@ -133,16 +155,16 @@ spec:
             - name: NEO4J_ENABLE
               value: "true"
             - name: NEO4J_URI
-              value: "bolt://neo4j:7687"
+              value: {{ printf "bolt://%s:7687" (include "gamelib.serviceName" (dict "component" "neo4j" "context" .)) | quote }}
             - name: NEO4J_USERNAME
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "weknora.secretName" . }}
+                  name: {{ include "gamelib.secretName" . }}
                   key: NEO4J_USERNAME
             - name: NEO4J_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "weknora.secretName" . }}
+                  name: {{ include "gamelib.secretName" . }}
                   key: NEO4J_PASSWORD
             {{- end }}
             {{- with .Values.app.extraEnv }}
@@ -152,6 +174,10 @@ spec:
           volumeMounts:
             - name: data-files
               mountPath: /data/files
+            {{- with .Values.app.extraVolumeMounts }}
+            # Additional volume mounts
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           resources:
             {{- toYaml .Values.app.resources | nindent 12 }}
           {{- with .Values.app.livenessProbe }}
@@ -166,10 +192,14 @@ spec:
         - name: data-files
           {{- if .Values.dataFiles.persistence.enabled }}
           persistentVolumeClaim:
-            claimName: {{ .Values.dataFiles.persistence.existingClaim | default (printf "%s-data-files" (include "weknora.fullname" .)) }}
+            claimName: {{ .Values.dataFiles.persistence.existingClaim | default (printf "%s-data-files" (include "gamelib.fullname" .)) }}
           {{- else }}
           emptyDir: {}
           {{- end }}
+        {{- with .Values.app.extraVolumes }}
+        # Additional volumes
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .Values.app.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -186,15 +216,14 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  # Service name must be "app" - frontend nginx config hardcodes this
-  name: app
+  name: {{ include "gamelib.serviceName" (dict "component" "app" "context" .) | quote }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "weknora.componentLabels" (dict "component" "app" "context" .) | nindent 4 }}
+    {{- include "gamelib.componentLabels" (dict "component" "app" "context" .) | nindent 4 }}
 spec:
   type: {{ .Values.app.service.type }}
   selector:
-    {{- include "weknora.componentSelectorLabels" (dict "component" "app" "context" .) | nindent 4 }}
+    {{- include "gamelib.componentSelectorLabels" (dict "component" "app" "context" .) | nindent 4 }}
   ports:
     - name: http
       port: {{ .Values.app.service.port }}

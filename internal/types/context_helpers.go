@@ -6,13 +6,13 @@ import (
 	"strings"
 )
 
-// EnvLanguage returns the WEKNORA_LANGUAGE environment variable value, or empty string if unset.
+// EnvLanguage returns the GAMELIB_LANGUAGE environment variable value, or empty string if unset.
 func EnvLanguage() string {
-	return strings.TrimSpace(os.Getenv("WEKNORA_LANGUAGE"))
+	return strings.TrimSpace(os.Getenv("GAMELIB_LANGUAGE"))
 }
 
 // DefaultLanguage returns the configured default language locale.
-// It reads the WEKNORA_LANGUAGE environment variable; if unset, falls back to "zh-CN".
+// It reads the GAMELIB_LANGUAGE environment variable; if unset, falls back to "zh-CN".
 func DefaultLanguage() string {
 	if lang := EnvLanguage(); lang != "" {
 		return lang
@@ -111,6 +111,8 @@ type TaskInitiator struct {
 	Role       TenantRole `json:"role,omitempty"`
 	APIKeyID   uint64     `json:"api_key_id,omitempty"`
 	APIKeyName string     `json:"api_key_name,omitempty"`
+	// Agent is set when the task was submitted by an agent acting for UserID.
+	Agent *AuditAgentAction `json:"agent,omitempty"`
 }
 
 // AuditAPIKey is the display identity of the API key that initiated work.
@@ -152,6 +154,9 @@ func TaskInitiatorFromContext(ctx context.Context) TaskInitiator {
 		initiator.APIKeyID = scope.KeyID
 		initiator.APIKeyName = scope.Name
 	}
+	if agent, ok := AuditAgentActionFromContext(ctx); ok {
+		initiator.Agent = &agent
+	}
 	userID, ok := UserIDFromContext(ctx)
 	if !ok || IsSyntheticUserID(userID) {
 		return initiator
@@ -173,6 +178,9 @@ func (i TaskInitiator) Apply(ctx context.Context) context.Context {
 	}
 	if i.APIKeyID > 0 || i.APIKeyName != "" {
 		ctx = WithAuditAPIKey(ctx, AuditAPIKey{ID: i.APIKeyID, Name: i.APIKeyName})
+	}
+	if i.Agent != nil {
+		ctx = WithAuditAgentAction(ctx, *i.Agent)
 	}
 	return ctx
 }
@@ -226,6 +234,15 @@ func IsSystemAdminFromContext(ctx context.Context) bool {
 	return v
 }
 
+// IsSystemAdminBuiltinOnlyFromContext reports whether the request passed an
+// AdminOrSystemAdmin middleware solely on SystemAdmin authority (without
+// meeting the workspace role floor) and therefore may only act on built-in
+// platform resources.
+func IsSystemAdminBuiltinOnlyFromContext(ctx context.Context) bool {
+	v, ok := ctx.Value(SystemAdminBuiltinOnlyContextKey).(bool)
+	return ok && v
+}
+
 // SessionTenantIDFromContext extracts the session-owner tenant ID from ctx.
 // Falls back to TenantIDFromContext when the session key is absent.
 func SessionTenantIDFromContext(ctx context.Context) (uint64, bool) {
@@ -256,10 +273,6 @@ func SessionIDFromContext(ctx context.Context) (string, bool) {
 	return v, ok && v != ""
 }
 
-// WithSandboxTenantID records the session-owner tenant that session→sandbox
-// bindings must be keyed by, independently of the tenant the rest of the
-// pipeline runs as. Callers set it wherever they swap TenantIDContextKey for a
-// shared agent's workspace.
 func WithSandboxTenantID(ctx context.Context, tenantID uint64) context.Context {
 	if tenantID == 0 {
 		return ctx
@@ -290,13 +303,17 @@ func WithMCPOAuthNonInteractive(ctx context.Context) context.Context {
 }
 
 // IsMCPOAuthNonInteractive reports whether ctx was marked non-interactive for
-// MCP OAuth (see WithMCPOAuthNonInteractive).
+// MCP OAuth (see WithMCPOAuthNonInteractive), or belongs to an agent run
+// whose mode is not attended.
 func IsMCPOAuthNonInteractive(ctx context.Context) bool {
 	if ctx == nil {
 		return false
 	}
-	v, _ := ctx.Value(MCPOAuthNonInteractiveContextKey).(bool)
-	return v
+	if v, _ := ctx.Value(MCPOAuthNonInteractiveContextKey).(bool); v {
+		return true
+	}
+	m, set := ctx.Value(RunModeContextKey).(RunMode)
+	return set && !m.Attended()
 }
 
 // WithBackgroundTask marks ctx as originating from an asynq background worker
@@ -413,7 +430,7 @@ func LanguageFromContextOrDefault(ctx context.Context) string {
 
 // LanguageNameFromContext returns the human-readable language name for use in prompts.
 // e.g. "zh-CN" -> "Chinese (Simplified)", "en-US" -> "English", "ko-KR" -> "Korean"
-// Falls back to DefaultLanguage() (WEKNORA_LANGUAGE env, then "zh-CN").
+// Falls back to DefaultLanguage() (GAMELIB_LANGUAGE env, then "zh-CN").
 func LanguageNameFromContext(ctx context.Context) string {
 	return ResolveLanguageName(ctx, "")
 }

@@ -8,10 +8,13 @@ import (
 	"google.golang.org/api/customsearch/v1"
 	"google.golang.org/api/option"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
+
+// googleMaxResults is the largest num value the Custom Search API accepts.
+const googleMaxResults = 10
 
 // GoogleProvider implements web search using Google Custom Search Engine API
 type GoogleProvider struct {
@@ -22,7 +25,7 @@ type GoogleProvider struct {
 
 // NewGoogleProvider creates a new Google provider from parameters (no environment variables).
 // The API endpoint is the official Google Custom Search endpoint — not tenant-configurable.
-func NewGoogleProvider(params types.WebSearchProviderParameters) (interfaces.WebSearchProvider, error) {
+func NewGoogleProvider(params types.WebSearchProviderParameters) (interfaces.WebSearcher, error) {
 	if params.APIKey == "" {
 		return nil, fmt.Errorf("API key is required for Google provider")
 	}
@@ -57,21 +60,20 @@ func (p *GoogleProvider) Name() string {
 // Search performs a web search using Google Custom Search Engine API
 func (p *GoogleProvider) Search(
 	ctx context.Context,
-	query string,
-	maxResults int,
-	includeDate bool,
+	request types.WebSearchRequest,
 ) ([]*types.WebSearchResult, error) {
+	query, maxResults := request.Query, request.MaxResults
 	if len(query) == 0 {
 		return nil, fmt.Errorf("query is empty")
 	}
 	logger.Infof(ctx, "[WebSearch][Google] query=%q maxResults=%d engineID=%s", query, maxResults, p.engineID)
 	cseCall := p.srv.Cse.List().Context(ctx).Cx(p.engineID).Q(query)
 
-	if maxResults > 0 {
-		cseCall = cseCall.Num(int64(maxResults))
-	} else {
-		cseCall = cseCall.Num(5)
+	// The Custom Search API accepts num from 1 to 10 and answers 400 otherwise.
+	if maxResults <= 0 {
+		maxResults = 5
 	}
+	cseCall = cseCall.Num(int64(min(maxResults, googleMaxResults)))
 	cseCall = cseCall.Hl("ch-zh")
 
 	resp, err := cseCall.Do()

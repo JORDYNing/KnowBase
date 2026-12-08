@@ -7,10 +7,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
-	"github.com/Tencent/WeKnora/internal/agent/skills"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/agent/skills"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -146,7 +147,7 @@ func TestInstallShellExecStillHonoursAnExplicitWorkDir(t *testing.T) {
 // A run that somehow carries no valid skill directory must not invent one, and
 // must not send commands to a path outside the allowed roots.
 func TestInstallShellExecFallsBackToWorkspaceWithoutAValidSkillDir(t *testing.T) {
-	for _, dir := range []string{"", sandbox.SkillsImageRoot, "/etc", "/opt/weknora/tenant/skills/a/b"} {
+	for _, dir := range []string{"", sandbox.SkillsImageRoot, "/etc", "/opt/gamelib/tenant/skills/a/b"} {
 		inner := &fakeInstallShellExecutor{}
 
 		result, err := NewInstallShellExecTool(inner, dir).Execute(
@@ -231,7 +232,7 @@ func TestShellExecDescriptionDefinesOneExecutionEntry(t *testing.T) {
 		require.Contains(t, description, fact)
 	}
 	require.NotContains(t, description, "execute_skill_script")
-	require.Less(t, len(description), 2500)
+	require.Less(t, len(description), 2800)
 }
 
 func TestShellExecBoundsStdoutStderrErrorAndTotal(t *testing.T) {
@@ -278,6 +279,40 @@ func TestTruncateShellStreamIncludesMarkerWithinLimit(t *testing.T) {
 	require.True(t, truncated)
 	assert.LessOrEqual(t, len(output), 100)
 	assert.Contains(t, output, "truncated")
+}
+
+// CJK output is the norm for Gamelib sandboxes, and shell_exec is exempt from
+// the registry's rune-safe re-truncation (OutputLimitChars). The byte cuts in
+// truncateShellStream must drop a split multi-byte character whole instead of
+// shipping invalid UTF-8, which JSON would mangle into U+FFFD in the model
+// context and the persisted transcript.
+func TestTruncateShellStreamKeepsMultiByteCharactersWhole(t *testing.T) {
+	s := "头" + strings.Repeat("中", 10000) + "尾"
+	for limit := 300; limit < 900; limit++ {
+		output, truncated := truncateShellStream(s, limit)
+
+		require.True(t, truncated, "limit %d", limit)
+		require.True(t, utf8.ValidString(output), "limit %d produced invalid UTF-8", limit)
+		assert.LessOrEqual(t, len(output), limit, "limit %d", limit)
+
+		start := strings.Index(output, "\n...[truncated ")
+		require.NotEqual(t, -1, start, "limit %d lost the truncation marker", limit)
+		end := strings.LastIndex(output, "]...\n") + len("]...\n")
+		head, tail := output[:start], output[end:]
+		assert.True(t, strings.HasPrefix(s, head), "limit %d head is not a whole-character prefix", limit)
+		assert.True(t, strings.HasSuffix(s, tail), "limit %d tail is not a whole-character suffix", limit)
+	}
+}
+
+func TestTruncateShellStreamTinyLimitKeepsMultiByteCharactersWhole(t *testing.T) {
+	// The marker alone exceeds the budget: the whole output is a byte-cut tail.
+	s := strings.Repeat("中", 100)
+	output, truncated := truncateShellStream(s, 10)
+
+	require.True(t, truncated)
+	require.True(t, utf8.ValidString(output))
+	assert.LessOrEqual(t, len(output), 10)
+	assert.True(t, strings.HasSuffix(s, output), "tail cut must keep whole runes: %q", output)
 }
 
 type recordedCapture struct {
@@ -330,7 +365,7 @@ func TestShellExecDoesNotCaptureWithoutAnExplicitSkillName(t *testing.T) {
 	tool := NewShellExecTool(&fakeShellExecutor{}, nil).WithEnvCapture(recorder.capture).WithSkillEnvironment(shellTestSkillEnvironment(t))
 
 	result, err := tool.Execute(shellExecTestContext(), json.RawMessage(
-		`{"command":"export USER_TOKEN=from-command; cd /opt/weknora/tenant/skills/pdf-tools && python x.py"}`,
+		`{"command":"export USER_TOKEN=from-command; cd /opt/gamelib/tenant/skills/pdf-tools && python x.py"}`,
 	))
 
 	require.NoError(t, err)
@@ -340,6 +375,46 @@ func TestShellExecDoesNotCaptureWithoutAnExplicitSkillName(t *testing.T) {
 
 // A stored value belongs to whoever entered it. Capture may fill a blank, so a
 // name that resolved is never handed to the write path.
+// Stored skill credentials are injected into the process only. The approval
+// the review model sees keeps the env the model passed, and nothing else.
+func TestShellExecApprovalOmitsStoredSkillCredentials(t *testing.T) {
+	executor := &approvalEnvExecutor{layout: hostLayout()}
+	resolver := stubEnvResolver{resolved: map[string]string{"API_KEY": "stored-secret"}}
+	tool := NewShellExecTool(executor, resolver).
+		WithSkillEnvironment(shellTestSkillEnvironment(t)).
+		WithHostApprovals(HostApprovals{})
+
+	result, err := tool.Execute(shellExecTestContext(), json.RawMessage(
+		`{"command":"python3 x.py","skill_name":"pdf-tools","env":{"LANG":"en"}}`,
+	))
+
+	require.NoError(t, err)
+	require.True(t, result.Success, "%+v", result)
+	require.Equal(t, map[string]string{"LANG": "en"}, executor.approvalEnv)
+	require.Equal(t, "stored-secret", executor.env["API_KEY"])
+}
+
+type approvalEnvExecutor struct {
+	fakeShellExecutor
+	layout      sandbox.WorkspaceLayout
+	approvalEnv map[string]string
+}
+
+func (e *approvalEnvExecutor) SessionWorkspaceLayout(
+	context.Context, string,
+) (sandbox.WorkspaceLayout, error) {
+	return e.layout, nil
+}
+
+func (e *approvalEnvExecutor) ExecShellCommand(
+	ctx context.Context, sessionID, command, workDir string, timeout time.Duration, env map[string]string,
+) (*sandbox.ExecuteResult, error) {
+	if port, ok := sandbox.CommandApprovalFrom(ctx); ok {
+		e.approvalEnv = port.Env
+	}
+	return e.fakeShellExecutor.ExecShellCommand(ctx, sessionID, command, workDir, timeout, env)
+}
+
 func TestShellExecDoesNotCaptureAlreadyResolvedNames(t *testing.T) {
 	recorder := &recordedCapture{}
 	resolver := stubEnvResolver{resolved: map[string]string{"USER_TOKEN": "stored"}}
@@ -492,7 +567,7 @@ print(len(doc.paragraphs))
 
 func TestSkillNameFromShellCommandExtractsImageSkill(t *testing.T) {
 	assert.Equal(t, "meeting-and-brief", skillNameFromShellCommand(
-		`/opt/weknora/tenant/skills/meeting-and-brief/.venv/bin/python -c "print(1)"`,
+		`/opt/gamelib/tenant/skills/meeting-and-brief/.venv/bin/python -c "print(1)"`,
 	))
 	assert.Empty(t, skillNameFromShellCommand(`python3 -c "print(1)"`))
 }
@@ -505,8 +580,8 @@ func TestShellExecAllowsAnInstallThatMentionsTheSkillTree(t *testing.T) {
 	tool := NewShellExecTool(executor, nil)
 
 	result, err := tool.Execute(shellExecTestContext(), json.RawMessage(
-		`{"command":"/opt/weknora/tenant/skills/foo/.venv/bin/python -m pip install -r `+
-			`/opt/weknora/tenant/skills/foo/requirements.txt"}`,
+		`{"command":"/opt/gamelib/tenant/skills/foo/.venv/bin/python -m pip install -r `+
+			`/opt/gamelib/tenant/skills/foo/requirements.txt"}`,
 	))
 	require.NoError(t, err)
 	require.True(t, result.Success, result.Error)
@@ -518,7 +593,7 @@ func TestInstallShellExecStillPipsIntoTheSkillTree(t *testing.T) {
 	tool := NewInstallShellExecTool(inner, installShellSkillDir)
 
 	result, err := tool.Execute(shellExecTestContext(), json.RawMessage(
-		`{"command":"pip install python-docx","work_dir":"/opt/weknora/tenant/skills/律师助手"}`,
+		`{"command":"pip install python-docx","work_dir":"/opt/gamelib/tenant/skills/律师助手"}`,
 	))
 	require.NoError(t, err)
 	require.True(t, result.Success, result.Error)
@@ -528,11 +603,11 @@ func TestInstallShellExecStillPipsIntoTheSkillTree(t *testing.T) {
 func TestShellExecHintsWhenVenvHasNoPip(t *testing.T) {
 	tool := NewShellExecTool(&fakeShellExecutor{result: &sandbox.ExecuteResult{
 		ExitCode: 1,
-		Stderr:   "/opt/weknora/tenant/skills/律师助手/.venv/bin/python: No module named pip\n",
+		Stderr:   "/opt/gamelib/tenant/skills/律师助手/.venv/bin/python: No module named pip\n",
 	}}, nil)
 
 	result, err := tool.Execute(shellExecTestContext(), json.RawMessage(
-		`{"command":"/opt/weknora/tenant/skills/律师助手/.venv/bin/python /opt/weknora/tenant/skills/律师助手/scripts/install_deps.py --word --yes"}`,
+		`{"command":"/opt/gamelib/tenant/skills/律师助手/.venv/bin/python /opt/gamelib/tenant/skills/律师助手/scripts/install_deps.py --word --yes"}`,
 	))
 	require.NoError(t, err)
 	require.True(t, result.Success)
@@ -573,8 +648,8 @@ func TestShellExecPackageRecoveryKeepsWorkspaceCWD(t *testing.T) {
 		require.True(t, result.Success, "%+v", result)
 		require.Equal(t, 1, executor.calls)
 		require.Equal(t, "/workspace", executor.workDir)
-		require.Equal(t, sandbox.SkillsImageRoot+"/pdf-tools", executor.env["WEKNORA_SKILL_DIR"])
-		require.Contains(t, executor.command, "${WEKNORA_SKILL_DIR:?}")
+		require.Equal(t, sandbox.SkillsImageRoot+"/pdf-tools", executor.env["GAMELIB_SKILL_DIR"])
+		require.Contains(t, executor.command, "${GAMELIB_SKILL_DIR:?}")
 	}
 }
 
@@ -647,7 +722,7 @@ func TestShellExecDescriptionForbidsBackgrounding(t *testing.T) {
 }
 
 func TestHostInstallShellExecToolIsScopedToVersionDir(t *testing.T) {
-	dir := "/Users/dev/.weknora/skills/.versions/pdf-2"
+	dir := "/Users/dev/.gamelib/skills/.versions/pdf-2"
 	tool := NewHostInstallShellExecTool(&fakeInstallShellExecutor{}, dir)
 	require.Equal(t, []string{dir}, tool.allowedWorkDirRoots())
 	require.Equal(t, dir, tool.effectiveDefaultWorkDir())

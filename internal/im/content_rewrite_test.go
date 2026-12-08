@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -115,8 +115,8 @@ func TestFindIncompleteXMLTag(t *testing.T) {
 
 func TestResolveIMFileServiceForPath_LocalSchemeDespiteCOSDefault(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
-	t.Setenv("APP_EXTERNAL_URL", "https://weknora.example.com")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
+	t.Setenv("APP_EXTERNAL_URL", "https://gamelib.example.com")
 
 	tenant := &types.Tenant{
 		StorageEngineConfig: &types.StorageEngineConfig{
@@ -138,8 +138,8 @@ func TestResolveIMFileServiceForPath_LocalSchemeDespiteCOSDefault(t *testing.T) 
 
 func TestRewriteStorageURLs_LocalUsesPresignedAPI(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
-	t.Setenv("APP_EXTERNAL_URL", "https://weknora.example.com")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
+	t.Setenv("APP_EXTERNAL_URL", "https://gamelib.example.com")
 
 	tenant := &types.Tenant{
 		StorageEngineConfig: &types.StorageEngineConfig{
@@ -170,11 +170,11 @@ func TestRewriteStorageURLs_COSPathNotSignedAsLocalKey(t *testing.T) {
 				SecretKey:  "key",
 				BucketName: "test-bucket",
 				Region:     "ap-shanghai",
-				PathPrefix: "weknora",
+				PathPrefix: "gamelib",
 			},
 		},
 	}
-	path := "cos://test-bucket/ap-shanghai/weknora/10000/exports/abc.png"
+	path := "cos://test-bucket/ap-shanghai/gamelib/10000/exports/abc.png"
 	svc := resolveIMFileServiceForPath(tenant, path, nil)
 	require.NotNil(t, svc)
 
@@ -351,8 +351,8 @@ func TestSimulateIMStreamFlush_BareProviderURLStillHeld(t *testing.T) {
 
 func TestCleanIMContent_AfterStreamReassembly(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
-	t.Setenv("APP_EXTERNAL_URL", "https://weknora.example.com")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
+	t.Setenv("APP_EXTERNAL_URL", "https://gamelib.example.com")
 
 	tenant := &types.Tenant{
 		StorageEngineConfig: &types.StorageEngineConfig{
@@ -373,7 +373,7 @@ func TestCleanIMContent_AfterStreamReassembly(t *testing.T) {
 	sent, rem := simulateIMStreamFlush(parts)
 	require.Empty(t, rem)
 	joined := strings.Join(sent, "")
-	out := cleanIMContent(context.Background(), joined, tenant, nil)
+	out := cleanIMContent(context.Background(), joined, newIMFileServiceResolver(tenant, nil))
 	assert.Contains(t, out, "/api/v1/files/presigned")
 	assert.NotContains(t, out, "local://10000")
 }
@@ -401,8 +401,8 @@ func TestSimulateIMStreamFlush_BracketInAltMiddleImage(t *testing.T) {
 
 func TestRewriteStorageURLs_MultipleImagesInOneChunk(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
-	t.Setenv("APP_EXTERNAL_URL", "https://weknora.example.com")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
+	t.Setenv("APP_EXTERNAL_URL", "https://gamelib.example.com")
 
 	tenant := &types.Tenant{
 		StorageEngineConfig: &types.StorageEngineConfig{DefaultProvider: "cos"},

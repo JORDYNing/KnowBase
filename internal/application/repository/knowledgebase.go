@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"gorm.io/gorm"
 )
 
@@ -251,6 +251,7 @@ func (r *knowledgeBaseRepository) ListModelUsages(
 		Select(
 			"id", "name", "embedding_model_id", "summary_model_id",
 			"image_processing_config", "vlm_config", "asr_config", "wiki_config", "auto_tag_config",
+			"question_generation_config",
 		).
 		Where("tenant_id = ?", tenantID)
 	query = scopeKnowledgeBasesByModelID(query, modelID)

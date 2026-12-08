@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 var todoWriteTool = BaseTool{
@@ -42,15 +42,15 @@ NOTE that you should not use this tool if there is only one trivial task to do. 
 ## Examples of When to Use the Todo List
 
 <example>
-User: Compare WeKnora with other RAG frameworks like LangChain and LlamaIndex.
-Assistant: I'll help you compare WeKnora with other RAG frameworks. Let me create a retrieval plan to gather information about each framework.
-*Creates a todo list with retrieval tasks: 1) Search knowledge base for WeKnora features and architecture, 2) Use web_search to find LangChain documentation and features, 3) Use web_search to find LlamaIndex documentation and features, 4) Retrieve detailed comparison points for each framework*
+User: Compare Gamelib with other RAG frameworks like LangChain and LlamaIndex.
+Assistant: I'll help you compare Gamelib with other RAG frameworks. Let me create a retrieval plan to gather information about each framework.
+*Creates a todo list with retrieval tasks: 1) Search knowledge base for Gamelib features and architecture, 2) Use web_search to find LangChain documentation and features, 3) Use web_search to find LlamaIndex documentation and features, 4) Retrieve detailed comparison points for each framework*
 *Note: Summary and synthesis will be handled by thinking tool after all retrieval tasks are completed*
-Assistant: Let me start by searching the knowledge base for detailed WeKnora information.
+Assistant: Let me start by searching the knowledge base for detailed Gamelib information.
 
 <reasoning>
 The assistant used todo_write tool correctly because:
-1. The task requires multiple retrieval operations (searching KB for WeKnora, web search for LangChain and LlamaIndex)
+1. The task requires multiple retrieval operations (searching KB for Gamelib, web search for LangChain and LlamaIndex)
 2. Each retrieval task is specific and actionable
 3. The todo list focuses on WHAT to retrieve, not HOW to summarize
 4. Summary and synthesis will be handled separately by thinking tool after all retrieval is complete
@@ -151,7 +151,7 @@ type TodoWriteInput struct {
 type PlanStep struct {
 	ID          string `json:"id" jsonschema:"Unique identifier for this step (e.g., 'step1', 'step2')"`
 	Description string `json:"description" jsonschema:"Clear description of what to investigate or accomplish in this step"`
-	Status      string `json:"status" jsonschema:"Current status: pending (not started), in_progress (executing), completed (finished)"`
+	Status      string `json:"status" jsonschema:"Status: pending, in_progress, completed, or skipped"`
 }
 
 // NewTodoWriteTool creates a new todo_write tool instance
@@ -178,6 +178,17 @@ func (t *TodoWriteTool) Execute(ctx context.Context, args json.RawMessage) (*typ
 
 	// Parse plan steps
 	planSteps := input.Steps
+	for i, step := range planSteps {
+		switch step.Status {
+		case "pending", "in_progress", "completed", "skipped":
+		default:
+			return &types.ToolResult{
+				Success: false,
+				Error: fmt.Sprintf("Invalid status %q for step %d; use pending, in_progress, completed, or skipped",
+					step.Status, i+1),
+			}, nil
+		}
+	}
 
 	// Generate formatted output
 	output := generatePlanOutput(input.Task, planSteps)
@@ -218,6 +229,7 @@ func generatePlanOutput(task string, steps []PlanStep) string {
 	pendingCount := 0
 	inProgressCount := 0
 	completedCount := 0
+	skippedCount := 0
 	for _, step := range steps {
 		switch step.Status {
 		case "pending":
@@ -226,6 +238,8 @@ func generatePlanOutput(task string, steps []PlanStep) string {
 			inProgressCount++
 		case "completed":
 			completedCount++
+		case "skipped":
+			skippedCount++
 		}
 	}
 	totalCount := len(steps)
@@ -244,11 +258,14 @@ func generatePlanOutput(task string, steps []PlanStep) string {
 	output += fmt.Sprintf("✅ Completed: %d\n", completedCount)
 	output += fmt.Sprintf("🔄 In Progress: %d\n", inProgressCount)
 	output += fmt.Sprintf("⏳ Pending: %d\n", pendingCount)
+	if skippedCount > 0 {
+		output += fmt.Sprintf("⏭️ Skipped: %d\n", skippedCount)
+	}
 
 	output += "\n=== ⚠️ Important Reminder ===\n"
 	if remainingCount > 0 {
 		output += fmt.Sprintf("**%d tasks remaining!**\n\n", remainingCount)
-		output += "**All tasks must be completed before summarizing or drawing conclusions.**\n\n"
+		output += "**All remaining tasks must be completed before summarizing or drawing conclusions.**\n\n"
 		output += "Next steps:\n"
 		if inProgressCount > 0 {
 			output += "- Continue completing tasks currently in progress\n"
@@ -258,7 +275,10 @@ func generatePlanOutput(task string, steps []PlanStep) string {
 			output += "- Complete each task in order, do not skip\n"
 		}
 		output += "- After completing each task, update todo_write to mark it as completed\n"
-		output += "- Only generate the final summary after all tasks are completed\n"
+		output += "- Only generate the final summary after all remaining tasks are completed\n"
+	} else if skippedCount > 0 {
+		output += "No tasks remain pending or in progress; skipped tasks were not completed.\n\n"
+		output += "Account for the skipped tasks when synthesizing the findings.\n"
 	} else {
 		output += "✅ **All tasks completed!**\n\n"
 		output += "You can now:\n"

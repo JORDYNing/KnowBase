@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# prepare.sh - 在干净的 Linux 实例上部署 WeKnora 运行时, 用于制作云镜像模板。
-# 不需要 clone 整个 WeKnora 仓库, 只下载 4 个运行时文件 (~100KB)。
+# prepare.sh - 在干净的 Linux 实例上部署 Gamelib 运行时, 用于制作云镜像模板。
+# 不需要 clone 整个 Gamelib 仓库, 只下载 4 个运行时文件 (~100KB)。
 # 兼容: Ubuntu / Debian / CentOS / Rocky / TencentOS 等带 systemd + Docker 的发行版。
 # 使用方式:  sudo bash prepare.sh
 # 可调环境变量:
-#   WEKNORA_REF              要拉取的 git ref (tag / branch / commit), 默认 main
-#   WEKNORA_DIR              部署目录, 默认 /opt/WeKnora
-#   WEKNORA_REPO             仓库地址, 默认 https://github.com/Tencent/WeKnora
-#   WEKNORA_GH_PROXY         GitHub 加速前缀, 默认空。中国大陆机器可设
+#   GAMELIB_REF              要拉取的 git ref (tag / branch / commit), 默认 main
+#   GAMELIB_DIR              部署目录, 默认 /opt/Gamelib
+#   GAMELIB_REPO             仓库地址, 默认 https://github.com/JORDYNing/KnowBase
+#   GAMELIB_GH_PROXY         GitHub 加速前缀, 默认空。中国大陆机器可设
 #                            https://gh-proxy.com/ 或 https://ghfast.top/
-#                            (实际下载地址变成 ${WEKNORA_GH_PROXY}${WEKNORA_REPO}/archive/...)
+#                            (实际下载地址变成 ${GAMELIB_GH_PROXY}${GAMELIB_REPO}/archive/...)
 #   DOCKER_INSTALL_MIRROR    Docker 安装包镜像源, 默认空 (走 get.docker.com)。
 #                            中国大陆机器境外 CDN 不通时设为, 例如:
 #                              https://mirrors.tencent.com/docker-ce/linux/ubuntu
@@ -23,14 +23,14 @@
 #   PRUNE_OLD_IMAGES         升级场景下是否清理 dangling / 旧版本 tag 镜像,
 #                            默认 false。设为 true 时在拉新镜像之后执行
 #                            `docker image prune -af`, 把没有容器引用的镜像
-#                            (含旧 WEKNORA_VERSION 的 wechatopenai/weknora-*)
+#                            (含旧 GAMELIB_VERSION 的 knowbase/{app,frontend,docreader,sandbox})
 #                            一次性删掉, 减少要打进云镜像的体积。
 set -euo pipefail
 
-WEKNORA_REF="${WEKNORA_REF:-main}"
-WEKNORA_DIR="${WEKNORA_DIR:-/opt/WeKnora}"
-WEKNORA_REPO="${WEKNORA_REPO:-https://github.com/Tencent/WeKnora}"
-WEKNORA_GH_PROXY="${WEKNORA_GH_PROXY:-}"
+GAMELIB_REF="${GAMELIB_REF:-main}"
+GAMELIB_DIR="${GAMELIB_DIR:-/opt/Gamelib}"
+GAMELIB_REPO="${GAMELIB_REPO:-https://github.com/JORDYNing/KnowBase}"
+GAMELIB_GH_PROXY="${GAMELIB_GH_PROXY:-}"
 DOCKER_INSTALL_MIRROR="${DOCKER_INSTALL_MIRROR:-}"
 DOCKER_REGISTRY_MIRROR="${DOCKER_REGISTRY_MIRROR:-}"
 PRUNE_OLD_IMAGES="${PRUNE_OLD_IMAGES:-false}"
@@ -120,14 +120,14 @@ EOF
   done
 fi
 
-echo "[prepare] 2/6 拉取 WeKnora 运行时文件 (ref=${WEKNORA_REF})"
+echo "[prepare] 2/6 拉取 Gamelib 运行时文件 (ref=${GAMELIB_REF})"
 # 只下载实际需要的 4 个文件, 不 clone 整个仓库 (~MB 级 -> ~KB 级)
-mkdir -p "${WEKNORA_DIR}/config"
+mkdir -p "${GAMELIB_DIR}/config"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "${tmp}"' EXIT
 
-tarball_url="${WEKNORA_GH_PROXY}${WEKNORA_REPO}/archive/${WEKNORA_REF}.tar.gz"
+tarball_url="${GAMELIB_GH_PROXY}${GAMELIB_REPO}/archive/${GAMELIB_REF}.tar.gz"
 echo "[prepare]   tarball: ${tarball_url}"
 curl -fsSL "${tarball_url}" -o "${tmp}/repo.tar.gz"
 # 仅解压需要的路径, 显著加速且省空间
@@ -136,41 +136,41 @@ tar -xzf "${tmp}/repo.tar.gz" -C "${tmp}" \
   '*/docker-compose.yml' \
   '*/.env.example' \
   '*/config/config.yaml'
-src=$(find "${tmp}" -maxdepth 1 -mindepth 1 -type d -name 'WeKnora-*' | head -1)
+src=$(find "${tmp}" -maxdepth 1 -mindepth 1 -type d | head -1)
 if [[ -z "${src}" ]]; then
-  echo "[prepare] 解压失败, 未找到 WeKnora-* 目录" >&2
+  echo "[prepare] 解压失败, 未找到源码目录" >&2
   exit 1
 fi
 
-cp    "${src}/docker-compose.yml" "${WEKNORA_DIR}/"
-cp    "${src}/.env.example"       "${WEKNORA_DIR}/"
-cp    "${src}/config/config.yaml" "${WEKNORA_DIR}/config/"
+cp    "${src}/docker-compose.yml" "${GAMELIB_DIR}/"
+cp    "${src}/.env.example"       "${GAMELIB_DIR}/"
+cp    "${src}/config/config.yaml" "${GAMELIB_DIR}/config/"
 
 # 记录元信息, 供 firstboot / 升级时参考
-cat >"${WEKNORA_DIR}/.cloud-image-meta" <<EOF
-WEKNORA_REF=${WEKNORA_REF}
-WEKNORA_REPO=${WEKNORA_REPO}
+cat >"${GAMELIB_DIR}/.cloud-image-meta" <<EOF
+GAMELIB_REF=${GAMELIB_REF}
+GAMELIB_REPO=${GAMELIB_REPO}
 PREPARED_AT=$(date -Iseconds)
 EOF
 
 echo "[prepare] 3/6 准备 .env (默认值, firstboot 会替换为随机密钥)"
-cd "${WEKNORA_DIR}"
+cd "${GAMELIB_DIR}"
 [[ -f .env ]] || cp .env.example .env
 sed -i 's/^GIN_MODE=.*/GIN_MODE=release/' .env || true
 
-# 把 WEKNORA_VERSION 与 WEKNORA_REF 对齐, 让 docker compose 拉取与 ref 一致的
+# 把 GAMELIB_VERSION 与 GAMELIB_REF 对齐, 让 docker compose 拉取与 ref 一致的
 # 镜像 tag。无条件覆盖, 避免 .env 残留上一次 prepare 留下的旧版本号。
-# Docker Hub 上 wechatopenai/weknora-* 的 tag 命名约定：
+# Docker Hub 上 knowbase/{app,frontend,docreader,sandbox} 的 tag 命名约定：
 #   - 浮动 tag：main（持续指向最新构建）
 #   - 固定 release tag：v 前缀 + semver（如 v0.7.2、v0.5.2）
 # 因此这里不剥 v、也不映射到 latest。
-WEKNORA_VERSION_VAL="${WEKNORA_REF}"
-if grep -qE '^WEKNORA_VERSION=' .env; then
-  sed -i "s|^WEKNORA_VERSION=.*|WEKNORA_VERSION=${WEKNORA_VERSION_VAL}|" .env
+GAMELIB_VERSION_VAL="${GAMELIB_REF}"
+if grep -qE '^GAMELIB_VERSION=' .env; then
+  sed -i "s|^GAMELIB_VERSION=.*|GAMELIB_VERSION=${GAMELIB_VERSION_VAL}|" .env
 else
-  echo "WEKNORA_VERSION=${WEKNORA_VERSION_VAL}" >>.env
+  echo "GAMELIB_VERSION=${GAMELIB_VERSION_VAL}" >>.env
 fi
-echo "[prepare]   -> WEKNORA_VERSION=${WEKNORA_VERSION_VAL}"
+echo "[prepare]   -> GAMELIB_VERSION=${GAMELIB_VERSION_VAL}"
 
 echo "[prepare] 4/6 拉取并启动默认 5 个常驻容器 (frontend/app/docreader/postgres/redis)"
 docker compose pull
@@ -183,22 +183,22 @@ docker compose --profile full pull sandbox || true
 
 # 其他向量库 / 可观测组件 (qdrant, milvus, weaviate, doris, neo4j, langfuse-*, minio, dex)
 # 不预拉, 体积可省 5-15GB. 用户如需启用:
-#   cd /opt/WeKnora && docker compose --profile <name> up -d
+#   cd /opt/Gamelib && docker compose --profile <name> up -d
 
-# 升级场景: 清理旧版本 tag 的 wechatopenai/weknora-* 镜像。
+# 升级场景: 清理旧版本 tag 的 knowbase/{app,frontend,docreader,sandbox} 镜像。
 # 默认关闭, 保留回滚路径; 制作镜像前显式打开以减小体积。
 #
 # 注意: 不用 `docker image prune -af`!
 # sandbox 镜像在 compose 里只 pull 不 up (Agent Skills 由 app 按需 docker run),
 # 没有任何容器引用它, 一旦 `prune -a` 会把当前版本的 sandbox 一起删掉,
 # 反而违背 prepare.sh 4.5 步预拉 sandbox 的目的。
-# 这里精确按 tag 比对, 只删 wechatopenai/weknora-* 仓库下、tag 不等于当前
-# WEKNORA_VERSION 的镜像, 基础设施镜像 (paradedb / redis) 不动。
+# 这里精确按 tag 比对, 只删 knowbase/{app,frontend,docreader,sandbox} 仓库下、tag 不等于当前
+# GAMELIB_VERSION 的镜像, 基础设施镜像 (paradedb / redis) 不动。
 if [[ "${PRUNE_OLD_IMAGES,,}" == "true" || "${PRUNE_OLD_IMAGES}" == "1" ]]; then
-  echo "[prepare] 4.6/6 清理 wechatopenai/weknora-* 仓库下旧版本镜像 (PRUNE_OLD_IMAGES=true, keep=${WEKNORA_VERSION_VAL})"
+  echo "[prepare] 4.6/6 清理 knowbase/{app,frontend,docreader,sandbox} 仓库下旧版本镜像 (PRUNE_OLD_IMAGES=true, keep=${GAMELIB_VERSION_VAL})"
   docker image ls --format '{{.Repository}}:{{.Tag}}' \
-    | grep -E '^wechatopenai/weknora-' \
-    | grep -vE ":${WEKNORA_VERSION_VAL}\$" \
+    | grep -E '^knowbase/(app|frontend|docreader|sandbox):' \
+    | grep -vE ":${GAMELIB_VERSION_VAL}\$" \
     | xargs -r docker rmi -f 2>/dev/null || true
 fi
 
@@ -211,22 +211,22 @@ if [[ -z "${DOCKER_BIN}" ]]; then
 fi
 echo "[prepare]   docker binary: ${DOCKER_BIN}"
 
-install -m 0644 "${SCRIPT_DIR}/systemd/weknora.service"           /etc/systemd/system/weknora.service
-install -m 0644 "${SCRIPT_DIR}/systemd/weknora-firstboot.service" /etc/systemd/system/weknora-firstboot.service
-install -m 0755 "${SCRIPT_DIR}/firstboot.sh"                      /usr/local/sbin/weknora-firstboot.sh
+install -m 0644 "${SCRIPT_DIR}/systemd/gamelib.service"           /etc/systemd/system/gamelib.service
+install -m 0644 "${SCRIPT_DIR}/systemd/gamelib-firstboot.service" /etc/systemd/system/gamelib-firstboot.service
+install -m 0755 "${SCRIPT_DIR}/firstboot.sh"                      /usr/local/sbin/gamelib-firstboot.sh
 
 # 把 systemd 单元里的 docker 路径模板替换为实际路径
-sed -i "s|@DOCKER_BIN@|${DOCKER_BIN}|g" /etc/systemd/system/weknora.service
+sed -i "s|@DOCKER_BIN@|${DOCKER_BIN}|g" /etc/systemd/system/gamelib.service
 
 systemctl daemon-reload
-systemctl enable weknora.service
-systemctl enable weknora-firstboot.service
+systemctl enable gamelib.service
+systemctl enable gamelib-firstboot.service
 
 echo "[prepare] 6/6 完成"
 echo
-echo "  WeKnora 运行时已部署到 ${WEKNORA_DIR}"
+echo "  Gamelib 运行时已部署到 ${GAMELIB_DIR}"
 echo "    docker-compose.yml / config/config.yaml / .env"
-echo "  版本: ${WEKNORA_REF}  (见 ${WEKNORA_DIR}/.cloud-image-meta)"
+echo "  版本: ${GAMELIB_REF}  (见 ${GAMELIB_DIR}/.cloud-image-meta)"
 echo
 echo "  打开浏览器访问  http://<本机公网IP>  验证功能"
 echo

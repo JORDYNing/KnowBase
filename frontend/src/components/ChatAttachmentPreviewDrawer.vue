@@ -5,7 +5,7 @@ import { useChatAttachmentPreviewDrawer } from '@/composables/useChatAttachmentP
 
 const drawer = useChatAttachmentPreviewDrawer()
 
-const MAIN_DRAWER_WIDTH_KEY = 'weknora-chat-attachment-drawer-width'
+const MAIN_DRAWER_WIDTH_KEY = 'gamelib-chat-attachment-drawer-width'
 const MAIN_DRAWER_DEFAULT_WIDTH = 654
 const MAIN_DRAWER_MIN_WIDTH = 480
 
@@ -209,6 +209,8 @@ onUnmounted(() => {
   bottom: 0;
   width: 12px;
   margin-left: -6px;
+  // Its inline right is the drawer width; a docked assistant panel adds to it.
+  margin-right: var(--assistant-dock-width, 0px);
   z-index: 2002;
   cursor: col-resize;
   display: flex;

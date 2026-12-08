@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/limiter"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/limiter"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/panjf2000/ants/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,7 +22,7 @@ import (
 // An upstream that refuses connections must surface as an error from every
 // protocol. The hand-written clients this replaced could each return
 // (nil, nil) from their retry loop and dereference a nil response, which took
-// the process down instead (Tencent/WeKnora#3484).
+// the process down instead (upstream issue #3484).
 func TestUnreachableUpstreamIsAnErrorForEveryProtocol(t *testing.T) {
 	allowLoopback(t)
 	saved := retryPolicy
@@ -54,15 +54,6 @@ func TestUnreachableUpstreamIsAnErrorForEveryProtocol(t *testing.T) {
 
 // A signing vendor without its identity pair would send unsigned requests
 // and fail at the far end with a less useful error.
-func TestSignedVendorNeedsItsIdentityPair(t *testing.T) {
-	_, err := newEmbedder(Config{
-		Source: types.ModelSourceRemote, Provider: "weknoracloud",
-		BaseURL: "https://weknora.weixin.qq.com", ModelName: "m", AppSecret: "s",
-	}, nil, nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "AppID is required")
-}
-
 func TestModelNameIsRequired(t *testing.T) {
 	_, err := newEmbedder(Config{Source: types.ModelSourceRemote, Provider: "openai"}, nil, nil)
 	assert.Error(t, err)
@@ -105,6 +96,32 @@ func TestPoolBatchesAndPreservesOrder(t *testing.T) {
 	assert.Len(t, sizes, 3)
 	for _, size := range sizes {
 		assert.LessOrEqual(t, size, 2, "request size violates BATCH_EMBED_SIZE=2")
+	}
+}
+
+func TestPoolRejectsInvalidBatchSize(t *testing.T) {
+	for _, size := range []string{"0", "-1", "not-an-int"} {
+		t.Run(size, func(t *testing.T) {
+			t.Setenv("BATCH_EMBED_SIZE", size)
+			var mu sync.Mutex
+			requests := 0
+			embedder := newPooledEmbedder(t, func(w http.ResponseWriter, _ *http.Request) {
+				mu.Lock()
+				requests++
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{"data":[{"index":0,"embedding":[1]}]}`))
+			})
+			var got [][]float32
+			var err error
+			require.NotPanics(t, func() {
+				got, err = embedder.BatchEmbedWithPool(context.Background(), embedder, []string{"text"})
+			})
+			require.Error(t, err)
+			assert.Nil(t, got)
+			mu.Lock()
+			defer mu.Unlock()
+			assert.Zero(t, requests, "invalid configuration must not reach the provider")
+		})
 	}
 }
 

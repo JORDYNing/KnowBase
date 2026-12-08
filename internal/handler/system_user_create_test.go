@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 )
 
@@ -213,8 +213,8 @@ func TestCreateSystemUserResolvesDefaultTenantMode(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
-	if users.gotProvisioning != types.TenantProvisioningCreatePersonal {
-		t.Fatalf("provisioning=%v, want create_personal default", users.gotProvisioning)
+	if users.gotProvisioning != types.TenantProvisioningTenantless {
+		t.Fatalf("provisioning=%v, want fixed tenantless policy", users.gotProvisioning)
 	}
 }
 

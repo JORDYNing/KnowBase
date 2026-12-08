@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/models/limiter"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models/limiter"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/panjf2000/ants/v2"
 )
 

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 func TestDownloadFileFromURLBlocksRedirectToLoopback(t *testing.T) {

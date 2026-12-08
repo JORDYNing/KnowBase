@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/gin-gonic/gin"
 )
 

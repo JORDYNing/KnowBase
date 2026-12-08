@@ -2,20 +2,21 @@ package service
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/agent/tools"
-	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
-	"github.com/Tencent/WeKnora/internal/common"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/modelcontext"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/agent/tools"
+	chatpipeline "github.com/JORDYNing/KnowBase/internal/application/service/chat_pipeline"
+	"github.com/JORDYNing/KnowBase/internal/common"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/modelcontext"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/tracing/langfuse"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // KnowledgeQA performs knowledge base question answering with LLM summarization
@@ -26,6 +27,9 @@ func (s *sessionService) KnowledgeQA(
 	req *types.QARequest,
 	eventBus *event.EventBus,
 ) error {
+	if err := validateQAWorkspace(ctx, req); err != nil {
+		return err
+	}
 	webSearchEnabled := resolveWebSearchEnabled(req)
 	logger.Infof(
 		ctx,
@@ -46,11 +50,12 @@ func (s *sessionService) KnowledgeQA(
 		if req.CustomAgent != nil {
 			configID = req.CustomAgent.Config.SandboxConfigID
 		}
-		releaseTurn, holdErr := s.holdSandboxTurn(ctx, req.Session.ID, configID)
+		turnCtx, releaseTurn, holdErr := s.holdSandboxTurn(ctx, req.Session.ID, configID)
 		if holdErr != nil {
 			return holdErr
 		}
 		defer releaseTurn()
+		ctx = turnCtx
 	}
 
 	// Span the request setup (KB / model resolution, search target building,
@@ -71,7 +76,7 @@ func (s *sessionService) KnowledgeQA(
 	}
 
 	// Resolve chat model ID using shared helper
-	chatModelID, err := s.resolveChatModelID(ctx, req, knowledgeBaseIDs, knowledgeIDs)
+	chatModelID, chatModelTenantID, err := s.resolveChatModelID(ctx, req, knowledgeBaseIDs, knowledgeIDs)
 	if err != nil {
 		return err
 	}
@@ -95,7 +100,9 @@ func (s *sessionService) KnowledgeQA(
 	var chatModelSupportsVision bool
 	var vlmModelID string
 	if chatModelID != "" {
-		if chatModelInfo, err := s.modelService.GetModelByID(ctx, chatModelID); err == nil && chatModelInfo != nil {
+		modelCtx := types.WithExecutionTenant(ctx, chatModelTenantID)
+		chatModelInfo, err := s.modelService.GetModelByID(modelCtx, chatModelID)
+		if err == nil && chatModelInfo != nil {
 			chatModelSupportsVision = chatModelInfo.Parameters.SupportsVision
 		}
 	}
@@ -137,6 +144,7 @@ func (s *sessionService) KnowledgeQA(
 			RerankTopK:              s.cfg.Conversation.RerankTopK,
 			RerankThreshold:         s.cfg.Conversation.RerankThreshold,
 			ChatModelID:             chatModelID,
+			ChatModelTenantID:       chatModelTenantID,
 			SummaryConfig:           summaryConfig,
 			FallbackStrategy:        fallbackStrategy,
 			FallbackResponse:        s.cfg.Conversation.FallbackResponse,
@@ -175,6 +183,11 @@ func (s *sessionService) KnowledgeQA(
 	applyRequestReasoningEffort(
 		req.ReasoningEffort, &chatManage.SummaryConfig.Thinking, &chatManage.SummaryConfig.ReasoningEffort,
 	)
+
+	// Fill the rerank model the same way the retrieval API path does when the
+	// overrides left it empty (issue #1800): the rerank stage otherwise skips
+	// with "empty_model_id" and the answer goes out in raw retrieval order.
+	chatManage.RerankModelID = s.resolveKnowledgeQARerankModel(ctx, chatManage.RerankModelID)
 
 	// An agent may opt out of long-term memory. The preference is per-request
 	// rather than per-user, so it travels in the context that the recall
@@ -260,101 +273,68 @@ func (s *sessionService) KnowledgeQA(
 	return nil
 }
 
-// selectChatModelID selects the appropriate chat model ID with priority for Remote models
-// Priority order:
-// 1. Session's SummaryModelID if it's a Remote model
-// 2. First knowledge base with a Remote model (from knowledgeBaseIDs or derived from knowledgeIDs)
-// 3. Session's SummaryModelID (if not Remote)
-// 4. First knowledge base's SummaryModelID
+// selectChatModelID prefers a remote model from an accessible KB, then the
+// first accessible KB's model, then an available model in the execution tenant.
+// Return the KB owner alongside its model ID without changing the request scope.
 func (s *sessionService) selectChatModelID(
 	ctx context.Context,
-	session *types.Session,
 	knowledgeBaseIDs []string,
 	knowledgeIDs []string,
-) (string, error) {
-	// If no knowledge base IDs but have knowledge IDs, derive KB IDs from knowledge IDs (include shared KB files)
+) (string, uint64, error) {
+	tenantID, _ := types.TenantIDFromContext(ctx)
 	if len(knowledgeBaseIDs) == 0 && len(knowledgeIDs) > 0 {
 		tenantID := types.MustTenantIDFromContext(ctx)
-		knowledgeList, err := s.knowledgeService.GetKnowledgeBatchWithSharedAccess(ctx, tenantID, knowledgeIDs)
+		knowledgeList, err := s.knowledgeService.GetAuthorizedKnowledgeBatch(ctx, tenantID, knowledgeIDs)
 		if err != nil {
-			logger.Warnf(ctx, "Failed to get knowledge batch for model selection: %v", err)
-		} else {
-			// Collect unique KB IDs from knowledge items
-			kbIDSet := make(map[string]bool)
-			for _, k := range knowledgeList {
-				if k != nil && k.KnowledgeBaseID != "" {
-					kbIDSet[k.KnowledgeBaseID] = true
-				}
-			}
-			for kbID := range kbIDSet {
-				knowledgeBaseIDs = append(knowledgeBaseIDs, kbID)
-			}
-			logger.Infof(ctx, "Derived %d knowledge base IDs from %d knowledge IDs for model selection",
-				len(knowledgeBaseIDs), len(knowledgeIDs))
+			return "", 0, fmt.Errorf("resolve knowledge bases for chat model: %w", err)
 		}
-	}
-	// Check knowledge bases for models
-	if len(knowledgeBaseIDs) > 0 {
-		// Try to find a knowledge base with Remote model
-		for _, kbID := range knowledgeBaseIDs {
-			kb, err := s.knowledgeBaseService.GetKnowledgeBaseByID(ctx, kbID)
-			if err != nil {
-				logger.Warnf(ctx, "Failed to get knowledge base: %v", err)
-				continue
-			}
-			if kb != nil && kb.SummaryModelID != "" {
-				model, err := s.modelService.GetModelByID(ctx, kb.SummaryModelID)
-				if err == nil && model != nil && model.Source == types.ModelSourceRemote {
-					logger.Info(ctx, "Using Remote summary model from knowledge base")
-					return kb.SummaryModelID, nil
-				}
+		for _, k := range knowledgeList {
+			if k != nil && k.KnowledgeBaseID != "" {
+				knowledgeBaseIDs = append(knowledgeBaseIDs, k.KnowledgeBaseID)
 			}
 		}
-
-		// If no Remote model found, use first knowledge base's model
-		kb, err := s.knowledgeBaseService.GetKnowledgeBaseByID(ctx, knowledgeBaseIDs[0])
-		if err != nil {
-			logger.Errorf(ctx, "Failed to get knowledge base for model ID: %v", err)
-			return "", fmt.Errorf("failed to get knowledge base %s: %w", knowledgeBaseIDs[0], err)
-		}
-		if kb != nil && kb.SummaryModelID != "" {
-			logger.Infof(
-				ctx,
-				"Using summary model from first knowledge base %s: %s",
-				knowledgeBaseIDs[0],
-				kb.SummaryModelID,
-			)
-			return kb.SummaryModelID, nil
-		}
+		knowledgeBaseIDs = uniqueNonEmptyStrings(knowledgeBaseIDs)
 	}
 
-	// No knowledge bases - try to find any available chat model
+	permissions := kbReadPermissions(ctx)
+	var firstKB *types.KnowledgeBase
+	for _, kbID := range knowledgeBaseIDs {
+		kb, err := s.knowledgeBaseService.GetKnowledgeBaseByID(ctx, kbID)
+		if err != nil || kb == nil {
+			logger.Warnf(ctx, "Failed to get knowledge base %s for chat model: %v", kbID, err)
+			continue
+		}
+		allowed, err := permissions.Check(kb.ID, kb.TenantID, types.KBPermissionRead)
+		if err != nil || !allowed {
+			logger.Warnf(ctx, "Cannot use chat model from inaccessible knowledge base %s", kb.ID)
+			continue
+		}
+		if firstKB == nil {
+			firstKB = kb
+		}
+		if kb.SummaryModelID == "" {
+			continue
+		}
+		modelCtx := types.WithExecutionTenant(ctx, kb.TenantID)
+		model, err := s.modelService.GetModelByID(modelCtx, kb.SummaryModelID)
+		if err == nil && model != nil && model.Source == types.ModelSourceRemote {
+			return kb.SummaryModelID, kb.TenantID, nil
+		}
+	}
+	if firstKB != nil && firstKB.SummaryModelID != "" {
+		return firstKB.SummaryModelID, firstKB.TenantID, nil
+	}
+
 	models, err := s.modelService.ListModels(ctx)
 	if err != nil {
-		logger.Errorf(ctx, "Failed to list models: %v", err)
-		return "", fmt.Errorf("failed to list models: %w", err)
+		return "", 0, fmt.Errorf("failed to list models: %w", err)
 	}
-	for _, model := range models {
-		if model != nil && model.Type == types.ModelTypeKnowledgeQA {
-			logger.Infof(ctx, "Using first available KnowledgeQA model: %s", model.ID)
-			return model.ID, nil
-		}
+	if model := types.PickChatModel(models, ""); model != nil {
+		return model.ID, tenantID, nil
 	}
-
-	logger.Error(ctx, "No chat model ID available")
-	return "", fmt.Errorf("no chat model ID available: no knowledge bases configured and no available models")
+	return "", 0, fmt.Errorf("no chat model ID available: no accessible knowledge base model or available models")
 }
 
-// resolveKnowledgeBasesFromAgent resolves knowledge base IDs based on agent's KBSelectionMode.
-// sessionTenantID is the tenant of the current session (caller); it is compared with
-// customAgent.TenantID to detect the shared-agent scenario and avoid leaking the
-// current user's personal shared KBs into the agent's retrieval scope.
-//
-// Returns the resolved knowledge base IDs based on the selection mode:
-//   - "all": fetches all knowledge bases for the tenant
-//   - "selected": uses the explicitly configured knowledge bases
-//   - "none": returns empty slice
-//   - default: falls back to configured knowledge bases for backward compatibility
 func (s *sessionService) resolveKnowledgeBasesFromAgent(
 	ctx context.Context,
 	customAgent *types.CustomAgent,
@@ -387,7 +367,6 @@ func (s *sessionService) resolveKnowledgeBasesFromAgent(
 		if err != nil {
 			logger.Warnf(ctx, "Failed to list all knowledge bases: %v", err)
 		}
-		kbIDSet := make(map[string]bool)
 		kbIDs := make([]string, 0, len(allKBs))
 		ownSkipped := 0
 		for _, kb := range allKBs {
@@ -396,49 +375,11 @@ func (s *sessionService) resolveKnowledgeBasesFromAgent(
 				continue
 			}
 			kbIDs = append(kbIDs, kb.ID)
-			kbIDSet[kb.ID] = true
 		}
 
-		// For shared agents (session tenant != agent tenant), only use the agent
-		// tenant's own KBs. Including the current user's shared KBs would leak
-		// unrelated KBs from other organisations into the agent's retrieval scope.
-		isSharedAgent := sessionTenantID != 0 && sessionTenantID != customAgent.TenantID
-		sharedSkipped := 0
-		if !isSharedAgent {
-			tenantID := types.MustTenantIDFromContext(ctx)
-			userIDVal := ctx.Value(types.UserIDContextKey)
-			if userIDVal != nil {
-				if userID, ok := userIDVal.(string); ok && userID != "" && s.kbShareService != nil {
-					callerTenantRole := types.TenantRoleFromContext(ctx)
-					sharedList, err := s.kbShareService.ListSharedKnowledgeBases(ctx, tenantID, callerTenantRole)
-					if err != nil {
-						logger.Warnf(ctx, "Failed to list shared knowledge bases: %v", err)
-					} else {
-						for _, info := range sharedList {
-							if info == nil || info.KnowledgeBase == nil || kbIDSet[info.KnowledgeBase.ID] {
-								continue
-							}
-							if !accept(info.KnowledgeBase) {
-								sharedSkipped++
-								continue
-							}
-							kbIDs = append(kbIDs, info.KnowledgeBase.ID)
-							kbIDSet[info.KnowledgeBase.ID] = true
-						}
-					}
-				}
-			}
-		} else {
-			logger.Infof(ctx, "Shared agent detected (session tenant %d != agent tenant %d): skipping user's shared KBs",
-				sessionTenantID, customAgent.TenantID)
+		if ownSkipped > 0 {
+			logger.Infof(ctx, "KBSelectionMode=all: tool-capability filter removed %d KBs", ownSkipped)
 		}
-
-		if ownSkipped+sharedSkipped > 0 {
-			logger.Infof(ctx,
-				"KBSelectionMode=all: tool-capability filter removed %d own + %d shared KBs (agent=%s, tools=%v)",
-				ownSkipped, sharedSkipped, customAgent.ID, customAgent.Config.AllowedTools)
-		}
-		logger.Infof(ctx, "KBSelectionMode=all: loaded %d knowledge bases (own + shared)", len(kbIDs))
 		return kbIDs
 	case "selected":
 		logger.Infof(ctx, "KBSelectionMode=selected: using %d configured knowledge bases", len(customAgent.Config.KnowledgeBases))
@@ -455,12 +396,6 @@ func (s *sessionService) resolveKnowledgeBasesFromAgent(
 	}
 }
 
-// buildSearchTargets computes the unified search targets from knowledgeBaseIDs and knowledgeIDs.
-// tenantID is the retrieval scope: session.TenantID or effective tenant from shared agent (set by handler).
-// This is called once at the request entry point to avoid repeated queries later in the pipeline.
-// Logic:
-//   - For each knowledgeBaseID: resolve actual TenantID (own, org-shared, or in retrieval-tenant scope for shared agent)
-//   - For each knowledgeID: find its knowledgeBaseID; if the KB is already in the list, skip; otherwise add SearchTargetTypeKnowledge
 func (s *sessionService) buildSearchTargets(
 	ctx context.Context,
 	tenantID uint64,
@@ -479,7 +414,7 @@ func (s *sessionService) buildSearchTargets(
 	fullKBSet := make(map[string]bool)
 
 	// First pass: batch-fetch KBs, then resolve tenant per ID (tenant scope already set by caller)
-	permissions := kbReadPermissions(ctx, s.kbShareService)
+	permissions := kbReadPermissions(ctx)
 	kbIDsToFetch := append([]string(nil), knowledgeBaseIDs...)
 	for kbID := range tagIDsByKB {
 		kbIDsToFetch = append(kbIDsToFetch, kbID)
@@ -506,7 +441,7 @@ func (s *sessionService) buildSearchTargets(
 		kbTenantMap[kbID] = caller.TenantID
 		if kb != nil {
 			kbTenantMap[kbID] = 0
-			if allowed, err := permissions.Check(kbID, kb.TenantID, types.OrgRoleViewer); err == nil && allowed {
+			if allowed, err := permissions.Check(kbID, kb.TenantID, types.KBPermissionRead); err == nil && allowed {
 				kbTenantMap[kbID] = kb.TenantID
 			}
 		}
@@ -533,9 +468,8 @@ func (s *sessionService) buildSearchTargets(
 
 	kbToKnowledgeIDs := make(map[string][]string)
 
-	// Process individual knowledge IDs (include shared KB files the user has access to)
 	if len(knowledgeIDs) > 0 {
-		knowledgeList, err := s.knowledgeService.GetKnowledgeBatchWithSharedAccess(ctx, tenantID, knowledgeIDs)
+		knowledgeList, err := s.knowledgeService.GetAuthorizedKnowledgeBatch(ctx, tenantID, knowledgeIDs)
 		if err != nil {
 			logger.Warnf(ctx, "Failed to get knowledge batch for search targets: %v", err)
 			return targets, nil // Return what we have, don't fail
@@ -692,6 +626,7 @@ func intersectStrings(left []string, right []string) []string {
 func (s *sessionService) KnowledgeQAByEvent(ctx context.Context,
 	chatManage *types.ChatManage, eventList []types.EventType,
 ) error {
+	ctx = types.WithSessionID(ctx, chatManage.SessionID)
 	logger.Info(ctx, "Start processing knowledge base question answering through events")
 	logger.Infof(ctx, "Knowledge base question answering parameters, session ID: %s, query: %s",
 		chatManage.SessionID, chatManage.Query)
@@ -909,6 +844,8 @@ func (s *sessionService) SearchKnowledge(ctx context.Context,
 			KeywordThreshold:     rc.GetEffectiveKeywordThreshold(),
 			DisableVectorMatch:   opts.DisableVectorMatch,
 			DisableKeywordsMatch: opts.DisableKeywordsMatch,
+			QueryImage:           opts.QueryImage,
+			QueryImageMediaType:  opts.QueryImageMediaType,
 			RerankModelID:        rerankModelID,
 			RerankTopK:           rc.GetEffectiveRerankTopK(),
 			RerankThreshold:      rc.GetEffectiveRerankThreshold(),
@@ -921,6 +858,15 @@ func (s *sessionService) SearchKnowledge(ctx context.Context,
 
 	results, err := s.runKnowledgeSearchPipeline(ctx, chatManage, len(searchTargets))
 	if err != nil {
+		// A request-level failure wrapped by the pipeline (a KB whose
+		// embedding model has no image side, an unembeddable query image)
+		// keeps its status code: IsAppError is a bare assertion and does not
+		// unwrap, so re-surface the typed error here or it reaches the
+		// client as a 500.
+		var appErr *apperrors.AppError
+		if stderrors.As(err, &appErr) {
+			return nil, appErr
+		}
 		return nil, err
 	}
 
@@ -964,6 +910,7 @@ func applyKnowledgeSearchOverrides(chatManage *types.ChatManage, opts *types.Kno
 	if opts.KeywordThreshold != nil {
 		chatManage.KeywordThreshold = *opts.KeywordThreshold
 	}
+	chatManage.ParentSlotAggregation = opts.ParentSlotAggregation
 	// The final FILTER_TOP_K stage cuts to RerankTopK whether or not the
 	// rerank stage runs, so it is the result count. Recall must be at least
 	// as deep for the count to be reachable.
@@ -1076,7 +1023,7 @@ func (s *sessionService) handleModelFallback(ctx context.Context, chatManage *ty
 	}
 
 	// Get chat model
-	chatModel, err := s.modelService.GetChatModel(ctx, chatManage.ChatModelID)
+	chatModel, err := s.modelService.GetChatModel(chatManage.ChatModelContext(ctx), chatManage.ChatModelID)
 	if err != nil {
 		logger.Errorf(ctx, "Failed to get chat model for fallback: %v, falling back to fixed response", err)
 		s.handleFixedFallback(ctx, chatManage)
@@ -1270,17 +1217,56 @@ func (s *sessionService) consumeFallbackStream(
 	var finalContent string
 	streamCompleted := false
 	decoder := modelContext.StreamDecoder()
+	// Keep the provider's usage (reported on the final chunk) so the closing
+	// answer event can carry it to the QA turn's complete event (issue #3865).
+	var turnUsage *types.TokenUsage
+	// The assembler emits the finish chunk (Done, no usage) before its End
+	// emission (Done, usage): defer the closing event to the channel close so
+	// the usage trailer is not dropped (review finding on PR #5253).
+	pendingClose := false
+	pendingTruncated := false
 
 	for response := range responseChan {
 		// Emit event for each answer chunk
 		if response.ResponseType == types.ResponseTypeAnswer {
-			response.Content = decoder.Feed(response.Content)
-			if response.Done {
-				response.Content += decoder.Flush()
+			if response.Usage != nil {
+				turnUsage = response.Usage
 			}
+			response.Content = decoder.Feed(response.Content)
 			truncated := response.Done && chatpipeline.IsLengthFinishReason(response.FinishReason)
 			if truncated && strings.TrimSpace(finalContent+response.Content) == "" {
 				response.Content = chatpipeline.EmptyTruncatedAnswerFallback
+			}
+			if response.Done {
+				if pendingClose {
+					// Duplicate EOF sentinel: its usage was already captured
+					// above; the closing state must not be recomputed.
+					continue
+				}
+				// Flush the closing tail as a plain content event, then defer
+				// the Done marker to the channel close. The truncation flag
+				// rides only the closing event.
+				response.Content += decoder.Flush()
+				finalContent += response.Content
+				if response.Content != "" {
+					if err := eventBus.Emit(ctx, types.Event{
+						ID:        fallbackID,
+						Type:      types.EventType(event.EventAgentFinalAnswer),
+						SessionID: chatManage.SessionID,
+						Data: event.AgentFinalAnswerData{
+							Content:    response.Content,
+							IsFallback: true,
+						},
+					}); err != nil {
+						logger.Errorf(ctx, "Failed to emit fallback answer chunk event: %v", err)
+					}
+				}
+				pendingClose = true
+				pendingTruncated = truncated
+				chatManage.ChatResponse = &types.ChatResponse{Content: finalContent}
+				streamCompleted = true
+				logger.Infof(ctx, "Fallback streaming response completed")
+				continue
 			}
 			finalContent += response.Content
 			if err := eventBus.Emit(ctx, types.Event{
@@ -1289,26 +1275,40 @@ func (s *sessionService) consumeFallbackStream(
 				SessionID: chatManage.SessionID,
 				Data: event.AgentFinalAnswerData{
 					Content:    response.Content,
-					Done:       response.Done,
 					IsFallback: true,
-					Truncated:  truncated,
 				},
 			}); err != nil {
 				logger.Errorf(ctx, "Failed to emit fallback answer chunk event: %v", err)
 			}
-
-			// Update ChatResponse with final content when done
-			if response.Done {
-				chatManage.ChatResponse = &types.ChatResponse{Content: finalContent}
-				streamCompleted = true
-				logger.Infof(ctx, "Fallback streaming response completed")
-				break
-			}
 		}
 	}
 
-	// If channel closed without Done=true, emit final event with fixed response
+	// The channel closed. A deferred Done closes the answer with the latest
+	// usage; a stream that ended without Done=true gets the fixed response.
+	if pendingClose {
+		data := event.AgentFinalAnswerData{
+			Done:       true,
+			IsFallback: true,
+			Truncated:  pendingTruncated,
+		}
+		if turnUsage != nil {
+			data.Usage = turnUsage
+		}
+		if err := eventBus.Emit(ctx, types.Event{
+			ID:        fallbackID,
+			Type:      types.EventType(event.EventAgentFinalAnswer),
+			SessionID: chatManage.SessionID,
+			Data:      data,
+		}); err != nil {
+			logger.Errorf(ctx, "Failed to emit fallback answer close event: %v", err)
+		}
+	}
 	if !streamCompleted {
+		if ctx.Err() != nil {
+			// Stopped by the user: what has streamed so far is the answer.
+			logger.Infof(ctx, "Fallback stream cancelled before completion")
+			return
+		}
 		logger.Warnf(ctx, "Fallback stream closed without completion, emitting final event with fixed response")
 		s.emitFallbackAnswer(ctx, chatManage, chatManage.FallbackResponse)
 	}

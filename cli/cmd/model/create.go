@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // modelCreateFields enumerates the fields surfaced for `--format json` discovery
@@ -78,14 +79,14 @@ func frontendModelType(t string) string {
 	}
 }
 
-// NewCmdCreate builds `weknora model create <name>`.
+// NewCmdCreate builds `gamelib model create <name>`.
 func NewCmdCreate(f *cmdutil.Factory) *cobra.Command {
 	opts := &CreateOptions{}
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Register a model (embedding / rerank / chat / VLLM / ASR)",
 		Long: `Register a model on the server so it can back a knowledge base's embedding /
-summary config (see 'weknora kb config set') or an agent (--model).
+summary config (see 'gamelib kb config set') or an agent (--model).
 
 <name> is the model name as the provider knows it (e.g. "nomic-embed-text",
 "gpt-4o", "qwen2"). --type and --source are required.
@@ -99,7 +100,7 @@ Two modes:
   Remote (API):    --source remote --provider <name> [--api-key-stdin] [--base-url <url>]
                    Registered active and routed to the provider's API.
                    --provider is required and is validated against the server's
-                   live provider catalog (weknora api /api/v1/models/providers);
+                   live provider catalog (gamelib api /api/v1/models/providers);
                    --base-url defaults to that provider's URL for the type when
                    omitted.
 
@@ -165,7 +166,7 @@ else goes through repeatable --param key=value.`,
 	}
 	cmd.Flags().StringVar(&opts.Type, "type", "", "Model type: "+strings.Join(modelTypeValues, " | ")+" (required; \"chat\" is accepted for KnowledgeQA)")
 	cmd.Flags().StringVar(&opts.Source, "source", "", "Where the model runs: "+strings.Join(createSourceValues, " | ")+" (required; local=Ollama, remote=provider API)")
-	cmd.Flags().StringVar(&opts.Provider, "provider", "", "Remote provider id, required+validated with --source remote (see `weknora api /api/v1/models/providers`)")
+	cmd.Flags().StringVar(&opts.Provider, "provider", "", "Remote provider id, required+validated with --source remote (see `gamelib api /api/v1/models/providers`)")
 	cmd.Flags().StringVar(&opts.DisplayName, "display-name", "", "Human-friendly name (optional)")
 	cmd.Flags().StringVar(&opts.Description, "description", "", "Description (optional)")
 	cmd.Flags().StringVar(&opts.BaseURL, "base-url", "", "Model API base URL (e.g. http://localhost:11434 for Ollama)")
@@ -178,11 +179,11 @@ else goes through repeatable --param key=value.`,
 	cmdutil.AddFormatFlag(cmd, modelCreateFields...)
 	cmdutil.AddDryRunFlag(cmd, &opts.DryRun)
 	cmdutil.SetAgentHelp(cmd, cmdutil.AgentHelp{
-		UsedFor:       "register a model (embedding/rerank/chat/VLLM/ASR) so a KB or agent can use it; capture .data.id to pass to `weknora kb config set` / `agent create --model`.",
+		UsedFor:       "register a model (embedding/rerank/chat/VLLM/ASR) so a KB or agent can use it; capture .data.id to pass to `gamelib kb config set` / `agent create --model`.",
 		RequiredFlags: []string{"<name> (positional)", "--type", "--source (local|remote)", "--provider (when --source remote)"},
 		Examples: []string{
-			`weknora model create nomic-embed-text --type Embedding --source local --dimension 768   # Ollama (server pulls it)`,
-			`printf '%s' "$OPENAI_KEY" | weknora model create text-embedding-3-small --type Embedding --source remote --provider openai --dimension 1536 --api-key-stdin`,
+			`gamelib model create nomic-embed-text --type Embedding --source local --dimension 768   # Ollama (server pulls it)`,
+			`printf '%s' "$OPENAI_KEY" | gamelib model create text-embedding-3-small --type Embedding --source remote --provider openai --dimension 1536 --api-key-stdin`,
 		},
 		Output: "envelope.data is the created Model object with id, name, type, source, parameters",
 		Warnings: []string{
@@ -240,7 +241,14 @@ func runCreate(ctx context.Context, opts *CreateOptions, fopts *cmdutil.FormatOp
 		parameters["base_url"] = opts.BaseURL
 	}
 	if opts.Dimension > 0 {
-		parameters["embedding_parameters"] = map[string]any{"dimension": opts.Dimension}
+		embedding, ok := parameters["embedding_parameters"].(map[string]any)
+		if !ok {
+			embedding = map[string]any{}
+		} else {
+			embedding = maps.Clone(embedding)
+		}
+		embedding["dimension"] = opts.Dimension
+		parameters["embedding_parameters"] = embedding
 	}
 	if opts.APIKeyStdin {
 		key, err := readStdinTrimmed(opts.StdinReader)

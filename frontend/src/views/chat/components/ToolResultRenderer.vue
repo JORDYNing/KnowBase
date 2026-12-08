@@ -34,6 +34,8 @@
     <!-- Web Fetch Results Display -->
     <WebFetchResults v-else-if="displayType === 'web_fetch_results'" :data="toolData as WebFetchResultsData" />
 
+    <YouTubeTranscriptResult v-else-if="displayType === 'youtube_transcript_import'" :data="toolData as YouTubeTranscriptData" />
+
     <!-- Grep Results Display -->
     <GrepResults v-else-if="displayType === 'grep_results'" :data="toolData as GrepResultsData" />
 
@@ -48,10 +50,27 @@
 
     <ShellExecResult
       v-else-if="displayType === 'shell_exec'"
-      :data="toolData as ShellExecData"
-      :output="output"
+      :data="shellExecData"
+      :output="shellExecOutput"
       :arguments="toolArguments"
     />
+
+    <div v-else-if="displayType === 'work_wait'" class="work-wait-results">
+      <p v-if="workNote" class="work-wait-note">{{ workNote }}</p>
+      <ShellExecResult
+        v-for="(item, index) in workItems"
+        :key="item.work_id || index"
+        :data="shellItemResult(item)"
+      />
+      <div v-if="!workItems.length" class="fallback-output">
+        <div class="fallback-header">
+          <span class="fallback-label">{{ $t('chat.rawOutputLabel') }}</span>
+        </div>
+        <div class="detail-output-wrapper">
+          <div class="detail-output">{{ output }}</div>
+        </div>
+      </div>
+    </div>
 
     <SandboxFilesResult
       v-else-if="displayType === 'list_sandbox_files'"
@@ -68,11 +87,38 @@
       :data="toolData as ReadSkillData"
     />
 
+    <ImageViewResult
+      v-else-if="displayType === 'image_view'"
+      :data="toolData as ImageViewData"
+    />
+
     <McpToolResult
       v-else-if="displayType === 'mcp_discovery' || displayType === 'mcp_call'"
       :discovery="displayType === 'mcp_discovery'" :data="toolData"
       :output="output" :arguments="toolArguments" :success="success"
     />
+
+    <OperationsResult
+      v-else-if="displayType === 'find_operations' || displayType === 'run_operation'"
+      :mode="displayType === 'run_operation' ? 'run' : 'find'"
+      :output="output" :data="toolData" :success="success"
+    />
+
+    <GamelibDocResult
+      v-else-if="displayType === 'search_gamelib_docs' || displayType === 'read_gamelib_doc'"
+      :mode="displayType === 'read_gamelib_doc' ? 'read' : 'search'"
+      :output="output" :data="toolData" :success="success"
+    />
+
+    <!-- Unmatched display types still reuse the shell card when the payload is a work list. -->
+    <div v-else-if="workItems.length" class="work-wait-results">
+      <p v-if="workNote" class="work-wait-note">{{ workNote }}</p>
+      <ShellExecResult
+        v-for="(item, index) in workItems"
+        :key="item.work_id || index"
+        :data="shellItemResult(item)"
+      />
+    </div>
 
     <!-- Fallback: Display raw output -->
     <div v-else class="fallback-output">
@@ -101,13 +147,14 @@ import type {
   DatabaseQueryData,
   WebSearchResultsData,
   WebFetchResultsData,
+  YouTubeTranscriptData,
   GrepResultsData,
   KnowledgeChunksListData,
   WikiEditData,
-  ShellExecData,
   ListSandboxFilesData,
   WriteSandboxFileData,
-  ReadSkillData
+  ReadSkillData,
+  ImageViewData
 } from '@/types/tool-results';
 
 import SearchResults from './tool-results/SearchResults.vue';
@@ -121,6 +168,7 @@ import PlanDisplay from './tool-results/PlanDisplay.vue';
 import DatabaseQuery from './tool-results/DatabaseQuery.vue';
 import WebSearchResults from './tool-results/WebSearchResults.vue';
 import WebFetchResults from './tool-results/WebFetchResults.vue';
+import YouTubeTranscriptResult from './tool-results/YouTubeTranscriptResult.vue';
 import GrepResults from './tool-results/GrepResults.vue';
 import KnowledgeChunksList from './tool-results/KnowledgeChunksList.vue';
 import WikiEditResult from './tool-results/WikiEditResult.vue';
@@ -129,6 +177,9 @@ import SandboxFilesResult from './tool-results/SandboxFilesResult.vue';
 import WriteSandboxFileResult from './tool-results/WriteSandboxFileResult.vue';
 import ReadSkillResult from './tool-results/ReadSkillResult.vue';
 import McpToolResult from './tool-results/McpToolResult.vue';
+import ImageViewResult from './tool-results/ImageViewResult.vue';
+import OperationsResult from './tool-results/OperationsResult.vue';
+import GamelibDocResult from './tool-results/GamelibDocResult.vue';
 
 interface Props {
   success?: boolean;
@@ -144,11 +195,54 @@ const displayType = computed(() => props.displayType);
 const toolData = computed(() => props.toolData || {});
 const output = computed(() => props.output || '');
 const toolArguments = computed(() => props.arguments || {});
+
+const shellExecData = computed(() => {
+  const nested = toolData.value.shell_job
+  if (nested && typeof nested === 'object' && !Array.isArray(nested)) return nested
+  return toolData.value
+})
+const shellExecOutput = computed(() => (
+  shellExecData.value === toolData.value ? output.value : ''
+))
+
+const workItems = computed(() => {
+  const data = toolData.value
+  if (Array.isArray(data.items)) return data.items
+  const nested = data.work
+  if (nested && typeof nested === 'object' && Array.isArray(nested.items)) return nested.items
+  return []
+})
+const workNote = computed(() => {
+  const data = toolData.value
+  if (typeof data.note === 'string' && data.note) return data.note
+  const nested = data.work
+  if (nested && typeof nested === 'object' && typeof nested.note === 'string') return nested.note
+  return ''
+})
+
+function shellItemResult(item: Record<string, any>) {
+  const result = item?.result
+  if (result && typeof result === 'object') return result
+  return {}
+}
 </script>
 
 <style lang="less" scoped>
 .tool-result-renderer {
   margin: 0;
+}
+
+.work-wait-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.work-wait-note {
+  margin: 0;
+  font-size: var(--app-text-sm);
+  line-height: 1.4;
+  color: var(--td-text-color-placeholder);
 }
 
 .fallback-output {

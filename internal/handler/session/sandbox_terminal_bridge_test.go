@@ -14,8 +14,8 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
 )
 
 // fakeTerminalSession is a RemoteTerminalSession that never produces output,

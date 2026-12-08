@@ -3,7 +3,7 @@ package service
 import (
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 func TestSortChunksForSummaryUsesChunkIndexAfterEdits(t *testing.T) {

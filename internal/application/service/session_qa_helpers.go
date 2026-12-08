@@ -6,10 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/types"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // applyRequestReasoningEffort only changes runtime options, never the saved agent.
@@ -50,12 +51,7 @@ func (s *sessionService) resolveKnowledgeBases(
 
 	if hasExplicitMention {
 		logger.Infof(ctx, "Using request-specified targets: kbs=%v, docs=%v", kbIDs, knowledgeIDs)
-		// When using a shared agent, restrict @mentions to the agent's allowed KB scope
-		// to prevent users from injecting KB/knowledge IDs outside the agent's configured range.
-		if customAgent != nil && req.Session != nil && req.Session.TenantID != customAgent.TenantID {
-			kbIDs, knowledgeIDs = s.restrictMentionsToAgentScope(ctx, customAgent, req.Session.TenantID, kbIDs, knowledgeIDs)
-			req.TagScopes = s.restrictTagScopesToAgentScope(ctx, customAgent, req.Session.TenantID, req.TagScopes)
-		}
+
 	} else if customAgent != nil && customAgent.Config.RetrieveKBOnlyWhenMentioned {
 		kbIDs = nil
 		knowledgeIDs = nil
@@ -100,31 +96,6 @@ func (s *sessionService) questionOriginAnchor(
 	return kbID
 }
 
-func (s *sessionService) restrictTagScopesToAgentScope(
-	ctx context.Context,
-	agent *types.CustomAgent,
-	sessionTenantID uint64,
-	tagScopes []types.TagScope,
-) []types.TagScope {
-	if len(tagScopes) == 0 {
-		return nil
-	}
-	allowedKBIDs := s.resolveKnowledgeBasesFromAgent(ctx, agent, sessionTenantID)
-	allowedSet := make(map[string]bool, len(allowedKBIDs))
-	for _, id := range allowedKBIDs {
-		allowedSet[id] = true
-	}
-	filtered := make([]types.TagScope, 0, len(tagScopes))
-	for _, scope := range tagScopes {
-		if allowedSet[scope.KnowledgeBaseID] {
-			filtered = append(filtered, scope)
-			continue
-		}
-		logger.Warnf(ctx, "Blocking @mentioned tag scope for KB %s: not in shared agent's allowed scope", scope.KnowledgeBaseID)
-	}
-	return filtered
-}
-
 // resolveChatModelID resolves the effective chat model ID for a QA request.
 //
 // When a user-configured agent is selected, its model configuration must be
@@ -133,41 +104,36 @@ func (s *sessionService) restrictTagScopesToAgentScope(
 // selection. A request-level override may choose another valid model for this
 // request, but it must not make an unconfigured or stale agent appear usable.
 //
-// Without an agent, the legacy KB / session / system fallback remains
+// Without an agent, the KB / system fallback remains
 // available for non-agent callers.
 func (s *sessionService) resolveChatModelID(
 	ctx context.Context,
 	req *types.QARequest,
 	knowledgeBaseIDs []string,
 	knowledgeIDs []string,
-) (string, error) {
+) (string, uint64, error) {
 	summaryModelID := req.SummaryModelID
 	customAgent := req.CustomAgent
-	session := req.Session
+	tenantID, _ := types.TenantIDFromContext(ctx)
 	configuredAgentModelID := ""
-	// A shared agent runs in its owner's workspace, where an override could
-	// pick any of the owner's models rather than the one the agent was
-	// configured with.
-	if req.SharedAgentReadOnly {
-		summaryModelID = ""
-	}
 
 	if customAgent != nil {
 		configuredAgentModelID = strings.TrimSpace(customAgent.Config.ModelID)
-		if configuredAgentModelID == "" && customAgent.ID != types.BuiltinWikiFixerID {
-			return "", fmt.Errorf("chat model is not configured: please set model_id on agent %s", customAgent.ID)
+		if configuredAgentModelID == "" && !types.UsesWorkspaceModelFallback(customAgent) {
+			return "", 0, fmt.Errorf("chat model is not configured: please set model_id on agent %s", customAgent.ID)
 		}
 		if configuredAgentModelID != "" {
 			model, err := s.modelService.GetModelByID(ctx, configuredAgentModelID)
 			if err != nil || model == nil || model.Type != types.ModelTypeKnowledgeQA {
-				return "", fmt.Errorf("configured chat model %s is unavailable for agent %s", configuredAgentModelID, customAgent.ID)
+				return "", 0, fmt.Errorf(
+					"configured chat model %s is unavailable for agent %s", configuredAgentModelID, customAgent.ID,
+				)
 			}
 		} else {
-			// The wiki fixer is an internal agent and is intentionally omitted
-			// from the agent-management list. It therefore cannot receive a
-			// user-configured model_id; resolve it from the current Wiki KB or
-			// the normal system KnowledgeQA fallback below instead.
-			logger.Infof(ctx, "No model_id configured for internal wiki fixer %s, using KB/system fallback", customAgent.ID)
+			// Internal built-in agents are omitted from the agent-management
+			// list, so they cannot receive a user-configured model_id; resolve
+			// it from the current KB or the system KnowledgeQA fallback below.
+			logger.Infof(ctx, "No model_id configured for internal agent %s, using KB/system fallback", customAgent.ID)
 		}
 	}
 
@@ -176,37 +142,42 @@ func (s *sessionService) resolveChatModelID(
 		if model, err := s.modelService.GetModelByID(ctx, summaryModelID); err == nil && model != nil &&
 			model.Type == types.ModelTypeKnowledgeQA {
 			logger.Infof(ctx, "Using request's summary model override: %s", summaryModelID)
-			return summaryModelID, nil
+			return summaryModelID, tenantID, nil
 		}
 		logger.Warnf(ctx, "Request provided invalid summary model ID %s, falling back", summaryModelID)
 	}
 	if configuredAgentModelID != "" {
 		logger.Infof(ctx, "Using custom agent's model_id: %s", configuredAgentModelID)
-		return configuredAgentModelID, nil
+		return configuredAgentModelID, tenantID, nil
 	}
-	return s.selectChatModelID(ctx, session, knowledgeBaseIDs, knowledgeIDs)
+	return s.selectChatModelID(ctx, knowledgeBaseIDs, knowledgeIDs)
 }
 
 // resolveRetrievalTenantID determines the tenant ID to use for retrieval scope.
-// Priority: agent's tenant > context tenant > session tenant.
-func (s *sessionService) resolveRetrievalTenantID(
-	ctx context.Context,
-	req *types.QARequest,
-) uint64 {
-	session := req.Session
-	customAgent := req.CustomAgent
-
-	retrievalTenantID := session.TenantID
-	if customAgent != nil && customAgent.TenantID != 0 {
-		retrievalTenantID = customAgent.TenantID
-		logger.Infof(ctx, "Using agent tenant %d for retrieval scope", retrievalTenantID)
-	} else if v := ctx.Value(types.TenantIDContextKey); v != nil {
-		if tid, ok := v.(uint64); ok && tid != 0 {
-			retrievalTenantID = tid
-			logger.Infof(ctx, "Using effective tenant %d for retrieval from context", retrievalTenantID)
-		}
+// The authenticated caller takes precedence; trusted internal work uses its session tenant.
+func (s *sessionService) resolveRetrievalTenantID(ctx context.Context, req *types.QARequest) uint64 {
+	if tenant := types.CallerFromContext(ctx).TenantID; tenant != 0 {
+		return tenant
 	}
-	return retrievalTenantID
+	if req != nil && req.Session != nil {
+		return req.Session.TenantID
+	}
+	return 0
+}
+
+// validateQAWorkspace prevents agent/model execution from selecting a foreign workspace.
+func validateQAWorkspace(ctx context.Context, req *types.QARequest) error {
+	if req == nil || req.Session == nil || req.Session.TenantID == 0 {
+		return apperrors.NewBadRequestError("session workspace is required")
+	}
+	caller := types.CallerFromContext(ctx)
+	if caller.TenantID != 0 && caller.TenantID != req.Session.TenantID {
+		return apperrors.NewForbiddenError("session does not belong to caller workspace")
+	}
+	if req.CustomAgent != nil && req.CustomAgent.TenantID != req.Session.TenantID {
+		return apperrors.NewForbiddenError("agent does not belong to session workspace")
+	}
+	return nil
 }
 
 // applyAgentOverridesToChatManage applies custom agent configuration overrides
@@ -336,58 +307,35 @@ func (s *sessionService) applyAgentOverridesToChatManage(
 	}
 }
 
-// restrictMentionsToAgentScope filters user-provided @mention targets (KB IDs
-// and knowledge IDs) so that only those within the shared agent's allowed KB
-// scope are retained. This prevents users from bypassing the agent's
-// KBSelectionMode by injecting arbitrary KB/knowledge IDs into the request.
-func (s *sessionService) restrictMentionsToAgentScope(
-	ctx context.Context,
-	agent *types.CustomAgent,
-	sessionTenantID uint64,
-	kbIDs []string,
-	knowledgeIDs []string,
-) ([]string, []string) {
-	allowedKBIDs := s.resolveKnowledgeBasesFromAgent(ctx, agent, sessionTenantID)
-	if len(allowedKBIDs) == 0 {
-		logger.Warnf(ctx, "Shared agent has no allowed KBs, blocking all @mentions")
-		return nil, nil
+// resolveKnowledgeQARerankModel fills the KnowledgeQA pipeline's rerank model
+// the same way the retrieval API path resolves it (issue #1800): the tenant's
+// RetrievalConfig, else the tenant's first rerank model. Nothing populated
+// RerankModelID on this path, so the rerank stage skipped with
+// "empty_model_id" and quick answers returned the full retrieval order while
+// the search API reranked the same tenant setting. Agent overrides win by
+// construction — callers only ask here when the override left it empty.
+func (s *sessionService) resolveKnowledgeQARerankModel(ctx context.Context, current string) string {
+	if current != "" {
+		return current
 	}
-
-	allowedSet := make(map[string]bool, len(allowedKBIDs))
-	for _, id := range allowedKBIDs {
-		allowedSet[id] = true
+	var rc *types.RetrievalConfig
+	if tenantInfo, ok := types.TenantInfoFromContext(ctx); ok && tenantInfo != nil {
+		rc = tenantInfo.RetrievalConfig
 	}
-
-	filteredKBs := make([]string, 0, len(kbIDs))
-	for _, id := range kbIDs {
-		if allowedSet[id] {
-			filteredKBs = append(filteredKBs, id)
-		} else {
-			logger.Warnf(ctx, "Blocking @mentioned KB %s: not in shared agent's allowed scope", id)
-		}
+	modelID, _, err := resolveRerankModelID(ctx, s.modelService, "", rc)
+	if err != nil {
+		logger.Warnf(ctx, "Rerank model resolution failed, KnowledgeQA runs unranked: %v", err)
+		return ""
 	}
+	return modelID
+}
 
-	filteredKnowledge := knowledgeIDs
-	if len(knowledgeIDs) > 0 {
-		knowledgeList, err := s.knowledgeService.GetKnowledgeBatch(ctx, agent.TenantID, knowledgeIDs)
-		if err != nil {
-			logger.Warnf(ctx, "Failed to validate knowledge IDs against agent scope: %v, blocking all", err)
-			filteredKnowledge = nil
-		} else {
-			filteredKnowledge = make([]string, 0, len(knowledgeList))
-			for _, k := range knowledgeList {
-				if k != nil && allowedSet[k.KnowledgeBaseID] {
-					filteredKnowledge = append(filteredKnowledge, k.ID)
-				} else if k != nil {
-					logger.Warnf(ctx, "Blocking @mentioned knowledge %s (KB %s): not in shared agent's allowed scope",
-						k.ID, k.KnowledgeBaseID)
-				}
-			}
-		}
+// pickWorkspaceRerankModelID chooses the rerank model for an agent that
+// cannot be configured with one: the workspace's default active rerank
+// model, else its first active one, else none.
+func pickWorkspaceRerankModelID(models []*types.Model) string {
+	if model := types.PickDefaultModel(models, types.ModelTypeRerank); model != nil {
+		return model.ID
 	}
-
-	logger.Infof(ctx, "Restricted @mentions to agent scope: kbs %d->%d, knowledge %d->%d",
-		len(kbIDs), len(filteredKBs), len(knowledgeIDs), len(filteredKnowledge))
-
-	return filteredKBs, filteredKnowledge
+	return ""
 }

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // emptyResultDiagnostics is implemented by providers that can explain an empty

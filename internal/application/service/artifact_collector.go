@@ -28,11 +28,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/tracing/langfuse"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/google/uuid"
 )
 
@@ -68,7 +68,7 @@ type ArtifactCollectorConfig struct {
 
 	// MaxFileBytes is the largest single file that will be persisted.
 	// Files larger than this are logged and skipped so a runaway skill
-	// cannot exhaust the WeKnora process's memory.
+	// cannot exhaust the Gamelib process's memory.
 	MaxFileBytes int64
 }
 

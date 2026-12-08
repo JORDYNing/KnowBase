@@ -6,12 +6,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/runtime"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/runtime"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/tracing/langfuse"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/robfig/cron/v3"
 )
 

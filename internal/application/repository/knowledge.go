@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/common"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/common"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"gorm.io/gorm"
 )
 
@@ -356,11 +356,16 @@ func (r *knowledgeRepository) RenameKnowledgeFolderPath(
 // UpdateKnowledge updates knowledge
 func (r *knowledgeRepository) UpdateKnowledge(ctx context.Context, knowledge *types.Knowledge) error {
 	knowledge.ErrorMessage = common.CleanInvalidUTF8(knowledge.ErrorMessage)
-	omit := omitFieldsOnUpdate
+	omit := append([]string{}, omitFieldsOnUpdate...)
+	// File names are user-owned metadata. Parsing workers can hold an old
+	// snapshot for minutes; only explicit column updates may change the name.
+	if knowledge.Type == "file" {
+		omit = append(omit, "FileName", "Title")
+	}
 	// Legacy/unit-test schemas created before custom_metadata should continue
 	// to support unrelated updates when the caller did not provide the field.
 	if knowledge.CustomMetadata == nil {
-		omit = append(append([]string{}, omitFieldsOnUpdate...), "custom_metadata")
+		omit = append(omit, "custom_metadata")
 	}
 	err := r.db.WithContext(ctx).Omit(omit...).Save(knowledge).Error
 	return err
@@ -371,12 +376,17 @@ func (r *knowledgeRepository) UpdateKnowledgeBatch(ctx context.Context, knowledg
 	if len(knowledgeList) == 0 {
 		return nil
 	}
-	for _, knowledge := range knowledgeList {
-		if knowledge != nil {
-			knowledge.ErrorMessage = common.CleanInvalidUTF8(knowledge.ErrorMessage)
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		repo := &knowledgeRepository{db: tx}
+		for _, knowledge := range knowledgeList {
+			if knowledge != nil {
+				if err := repo.UpdateKnowledge(ctx, knowledge); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	return r.db.Debug().WithContext(ctx).Omit(omitFieldsOnUpdate...).Save(knowledgeList).Error
+		return nil
+	})
 }
 
 // DeleteKnowledge deletes knowledge
@@ -433,6 +443,10 @@ func (r *knowledgeRepository) CheckKnowledgeExists(
 	query := r.db.WithContext(ctx).Model(&types.Knowledge{}).
 		Where("tenant_id = ? AND knowledge_base_id = ? AND parse_status NOT IN ?",
 			tenantID, kbID, []string{"failed", "deleting"})
+
+	if params.ExcludeKnowledgeID != "" {
+		query = query.Where("id <> ?", params.ExcludeKnowledgeID)
+	}
 
 	switch params.Type {
 	case "file":
@@ -662,6 +676,9 @@ func (r *knowledgeRepository) UpdateActiveDeletingKnowledgeColumns(
 // finishes successfully must not keep displaying a failure from a
 // previous attempt.
 //
+// A positive attempt fences the release against newer parse attempts; zero
+// preserves legacy tasks that predate attempt tracking.
+//
 // Returns (newCount, promoted, error). promoted is true iff this caller
 // was the one whose UPDATE flipped 'finalizing'→'completed'.
 //
@@ -673,10 +690,27 @@ func (r *knowledgeRepository) UpdateActiveDeletingKnowledgeColumns(
 // Both run in one transaction: a promote that failed after its decrement
 // committed left the counter at zero with nobody left to promote the row.
 func (r *knowledgeRepository) FinalizeSubtask(
-	ctx context.Context, id string,
+	ctx context.Context, id string, attempt int,
 ) (int, bool, error) {
 	var promoted bool
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Take the same write lock as SetFinalizing before reading the latest
+		// attempt. A separate tracker check would race a newer counter seed.
+		// The no-op UPDATE also acquires SQLite's writer lock before any read.
+		if attempt > 0 {
+			if err := tx.Model(&types.Knowledge{}).Where("id = ?", id).
+				UpdateColumn("pending_subtasks_count", gorm.Expr("pending_subtasks_count")).Error; err != nil {
+				return err
+			}
+			var latest int
+			if err := tx.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id = ?", id).
+				Select("COALESCE(MAX(attempt), 0)").Scan(&latest).Error; err != nil {
+				return err
+			}
+			if latest > attempt {
+				return nil
+			}
+		}
 		var err error
 		promoted, err = finalizeSubtask(tx, id)
 		return err
@@ -807,6 +841,18 @@ func (r *knowledgeRepository) CountKnowledgeByKnowledgeBaseID(
 	err := r.db.WithContext(ctx).Model(&types.Knowledge{}).
 		Where("tenant_id = ? AND knowledge_base_id = ? AND parse_status <> ?",
 			tenantID, kbID, types.ParseStatusDeleting).
+		Count(&count).Error
+	return count, err
+}
+
+// CountAllKnowledgeByKnowledgeBaseID counts every non-soft-deleted row,
+// including deleting entries whose external index cleanup may have failed.
+func (r *knowledgeRepository) CountAllKnowledgeByKnowledgeBaseID(
+	ctx context.Context, tenantID uint64, kbID string,
+) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&types.Knowledge{}).
+		Where("tenant_id = ? AND knowledge_base_id = ?", tenantID, kbID).
 		Count(&count).Error
 	return count, err
 }
@@ -991,9 +1037,11 @@ func (r *knowledgeRepository) SearchKnowledge(
 			case "xls":
 				aliases = []string{"%.xlsx"}
 			case "docx":
-				aliases = []string{"%.doc"}
+				aliases = []string{"%.doc", "%.wps"}
 			case "doc":
-				aliases = []string{"%.docx"}
+				aliases = []string{"%.docx", "%.wps"}
+			case "wps":
+				aliases = []string{"%.docx", "%.doc"}
 			case "jpg":
 				aliases = []string{"%.jpeg", "%.png"}
 			case "jpeg":
@@ -1048,7 +1096,7 @@ func (r *knowledgeRepository) SearchKnowledge(
 	return knowledges, hasMore, nil
 }
 
-// SearchKnowledgeInScopes searches knowledge items by keyword within the given (tenant_id, kb_id) scopes (e.g. own + shared KBs).
+// SearchKnowledgeInScopes searches within the caller-authorized (tenant_id, kb_id) scopes.
 func (r *knowledgeRepository) SearchKnowledgeInScopes(
 	ctx context.Context,
 	scopes []types.KnowledgeSearchScope,
@@ -1111,9 +1159,11 @@ func (r *knowledgeRepository) SearchKnowledgeInScopes(
 			case "xls":
 				aliases = []string{"%.xlsx"}
 			case "docx":
-				aliases = []string{"%.doc"}
+				aliases = []string{"%.doc", "%.wps"}
 			case "doc":
-				aliases = []string{"%.docx"}
+				aliases = []string{"%.docx", "%.wps"}
+			case "wps":
+				aliases = []string{"%.docx", "%.doc"}
 			case "jpg":
 				aliases = []string{"%.jpeg", "%.png"}
 			case "jpeg":

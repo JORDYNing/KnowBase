@@ -14,9 +14,9 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/Tencent/WeKnora/internal/models"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -214,6 +214,16 @@ func TestRerankWireFormatPerVendor(t *testing.T) {
 			wantBody: cohere("jina-reranker-v3", three, map[string]any{"return_documents": true}),
 		},
 		{
+			name: "cohere v2", provider: "cohere", model: "rerank-v4.0-pro", base: "/v2",
+			wantPath: "/v2/rerank", wantAuth: [2]string{"Authorization", "Bearer k"},
+			wantBody: cohere("rerank-v4.0-pro", three, nil),
+		},
+		{
+			name: "cohere full endpoint", provider: "cohere", model: "rerank-v3.5", base: "/v2/rerank",
+			wantPath: "/v2/rerank", wantAuth: [2]string{"Authorization", "Bearer k"},
+			wantBody: cohere("rerank-v3.5", three, nil),
+		},
+		{
 			name: "zhipu on its full rerank URL", provider: "zhipu", model: "rerank", base: "/api/paas/v4/rerank",
 			wantPath: "/api/paas/v4/rerank", wantAuth: [2]string{"Authorization", "Bearer k"},
 			wantBody: cohere("rerank", three, map[string]any{"return_documents": true}),
@@ -287,12 +297,6 @@ func TestRerankWireFormatPerVendor(t *testing.T) {
 			name: "litellm on the proxy root", provider: "litellm", model: "cohere/rerank-v3.5",
 			wantPath: "/rerank", wantAuth: [2]string{"Authorization", "Bearer k"},
 			wantBody: cohere("cohere/rerank-v3.5", three, nil),
-		},
-		{
-			name: "weknoracloud signs its own path", provider: "weknoracloud", model: "rerank",
-			appID: "app", appSecret: "s",
-			wantPath: "/api/v1/rerank", wantAuth: [2]string{"X-APPID", "app"},
-			wantBody: cohere("rerank", three, nil),
 		},
 		{
 			name: "aliyun wraps input and parameters", provider: "aliyun", model: "gte-rerank-v2",

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 	"gorm.io/gorm"
 )
 
@@ -111,7 +111,7 @@ const (
 	// messages across the tenant.
 	APIKeyCapabilityMessageHistory APIKeyCapability = "message_history"
 	// APIKeyCapabilityManageModels lets a key manage tenant model
-	// definitions, credentials, model checks, and WeKnoraCloud credentials.
+	// definitions, credentials, model checks, and provider credentials.
 	APIKeyCapabilityManageModels APIKeyCapability = "manage_models"
 	// APIKeyCapabilityManageMCPServices lets a key manage tenant MCP service
 	// definitions, credentials, tool policies, and per-principal OAuth state.
@@ -144,12 +144,6 @@ const (
 	// members and invitations. It does not include API key management,
 	// tenant deletion, or ownership transfer.
 	APIKeyCapabilityManageMembers APIKeyCapability = "manage_members"
-	// APIKeyCapabilityManageSpaces lets a key manage organization/space
-	// collaboration surfaces such as space membership and join flows. It does
-	// not grant KB/agent share management: share management is reserved for
-	// full-access keys (and JWT) and scoped keys stay default-deny. This
-	// capability never lifts it.
-	APIKeyCapabilityManageSpaces APIKeyCapability = "manage_spaces"
 	// APIKeyCapabilityManageTenantSettings lets a key read and update
 	// tenant-scoped integration settings exposed under /tenants, such as API
 	// principal mode, request headers, and tenant KV. It does not include API
@@ -200,8 +194,6 @@ func NormalizeAPIKeyCapability(c APIKeyCapability) APIKeyCapability {
 		return APIKeyCapabilityRunEvaluations
 	case APIKeyCapabilityManageMembers:
 		return APIKeyCapabilityManageMembers
-	case APIKeyCapabilityManageSpaces:
-		return APIKeyCapabilityManageSpaces
 	case APIKeyCapabilityManageTenantSettings:
 		return APIKeyCapabilityManageTenantSettings
 	case APIKeyCapabilitySystemTenantsRead:

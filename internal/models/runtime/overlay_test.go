@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/models/api"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -79,6 +79,12 @@ func TestApplyOverlay_ModelsUpsertExplicitFalseAndNewEntries(t *testing.T) {
 	assert.True(t, r.Cataloged, "an unknown id creates a full entry")
 	assert.Equal(t, 400000, r.Spec.ContextWindow)
 	assert.False(t, r.Spec.Reasoning)
+}
+
+func TestReloadRejectsUnknownAlternateCompatProtocol(t *testing.T) {
+	registerTestVendors(t)
+	overlay := `{"providers":{"acme":{"models":[{"id":"acme-pro","alternate_compat":{"anthropic-typo":{}}}]}}}`
+	require.ErrorContains(t, modelruntime.Reload([]byte(overlay), t.TempDir()), "anthropic-typo")
 }
 
 func TestApplyOverlay_ModelsEntryValidation(t *testing.T) {

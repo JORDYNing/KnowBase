@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/searchutil"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/searchutil"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // filterHistoryResults retrieves history references and filters them by

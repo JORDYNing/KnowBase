@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/Tencent/WeKnora/internal/models"
-	"github.com/Tencent/WeKnora/internal/models/internal/configcopy"
+	"github.com/JORDYNing/KnowBase/internal/models"
+	"github.com/JORDYNing/KnowBase/internal/models/internal/configcopy"
 )
 
 //go:embed data/models.generated.json

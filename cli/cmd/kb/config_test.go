@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 type fakeConfigSvc struct {

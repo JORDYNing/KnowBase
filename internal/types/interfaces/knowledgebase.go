@@ -8,7 +8,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/hibiken/asynq"
 	"gorm.io/gorm"
 )
@@ -34,14 +34,6 @@ type KnowledgeBaseService interface {
 	//   - Possible errors such as not existing, insufficient permissions, etc.
 	GetKnowledgeBaseByID(ctx context.Context, id string) (*types.KnowledgeBase, error)
 
-	// GetKnowledgeBaseByIDOnly retrieves knowledge base by ID without tenant filter
-	// Used for cross-tenant shared KB access where permission is checked elsewhere
-	// Parameters:
-	//   - ctx: Context information
-	//   - id: Unique identifier of the knowledge base
-	// Returns:
-	//   - Knowledge base object, if found
-	//   - Possible errors such as not existing, etc.
 	GetKnowledgeBaseByIDOnly(ctx context.Context, id string) (*types.KnowledgeBase, error)
 
 	// GetKnowledgeBasesByIDsOnly retrieves knowledge bases by IDs without tenant filter (batch).
@@ -57,7 +49,6 @@ type KnowledgeBaseService interface {
 	//   - List of knowledge base objects
 	//   - Possible errors such as insufficient permissions, etc.
 	ListKnowledgeBases(ctx context.Context) ([]*types.KnowledgeBase, error)
-	// ListKnowledgeBasesByTenantID lists all knowledge bases for a specific tenant (e.g. for shared agent context).
 	ListKnowledgeBasesByTenantID(ctx context.Context, tenantID uint64) ([]*types.KnowledgeBase, error)
 
 	// UpdateKnowledgeBase updates knowledge base information
@@ -104,12 +95,14 @@ type KnowledgeBaseService interface {
 
 	// GetQueryEmbedding computes the query embedding using the embedding model
 	// associated with the given knowledge base. This allows callers to pre-compute
-	// and reuse embeddings across multiple KBs that share the same model.
+	// and reuse embeddings across multiple KBs that share the same model and
+	// vector space.
 	GetQueryEmbedding(ctx context.Context, kbID string, queryText string) ([]float32, error)
 
 	// ResolveEmbeddingModelKeys resolves embedding model IDs to their actual
-	// model identity key (name + endpoint). KBs using the same underlying model
-	// across different tenants will share the same key, enabling optimal grouping.
+	// model identity key (name + endpoint + configured vector dimension). KBs
+	// using the same underlying model and vector space across different tenants
+	// will share the same key, enabling optimal grouping.
 	// Returns a map from KB ID to model identity key string.
 	ResolveEmbeddingModelKeys(ctx context.Context, kbs []*types.KnowledgeBase) map[string]string
 

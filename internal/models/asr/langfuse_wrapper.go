@@ -3,7 +3,7 @@ package asr
 import (
 	"context"
 
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
+	"github.com/JORDYNing/KnowBase/internal/tracing/langfuse"
 )
 
 // langfuseASR wraps an ASR implementation and reports each Transcribe call

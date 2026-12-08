@@ -27,15 +27,13 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/container"
-	"github.com/Tencent/WeKnora/internal/handler"
-	"github.com/Tencent/WeKnora/internal/handler/session"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/runtime"
-	"github.com/Tencent/WeKnora/internal/stream"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	"github.com/joho/godotenv"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/container"
+	"github.com/JORDYNing/KnowBase/internal/handler"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/runtime"
+	"github.com/JORDYNing/KnowBase/internal/stream"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -176,7 +174,7 @@ window.open=function(url){
 })();`
 
 // wailsThemeSyncJS：与 index.html 首屏一致，在 DomReady 再跑一遍，覆盖 Ctrl+R 后 runtime 就绪时机
-const wailsThemeSyncJS = `(function(){try{var t=localStorage.getItem('WeKnora_theme')||'light';if(t==='system')t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';var bg=t==='dark'?'#181818':'#eee';document.documentElement.setAttribute('theme-mode',t);document.documentElement.style.background=bg;document.documentElement.style.minHeight='100%';document.documentElement.style.colorScheme=t==='dark'?'dark':'light';if(document.body){document.body.style.background=bg;document.body.style.minHeight='100%';}var w=window.runtime;if(!w)return;if(t==='dark'){if(w.WindowSetDarkTheme)w.WindowSetDarkTheme();if(w.WindowSetBackgroundColour)w.WindowSetBackgroundColour(24,24,24,255);}else{if(w.WindowSetLightTheme)w.WindowSetLightTheme();if(w.WindowSetBackgroundColour)w.WindowSetBackgroundColour(238,238,238,255);}}catch(e){}})()`
+const wailsThemeSyncJS = `(function(){try{var t=localStorage.getItem('Gamelib_theme')||'light';if(t==='system')t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';var bg=t==='dark'?'#181818':'#eee';document.documentElement.setAttribute('theme-mode',t);document.documentElement.style.background=bg;document.documentElement.style.minHeight='100%';document.documentElement.style.colorScheme=t==='dark'?'dark':'light';if(document.body){document.body.style.background=bg;document.body.style.minHeight='100%';}var w=window.runtime;if(!w)return;if(t==='dark'){if(w.WindowSetDarkTheme)w.WindowSetDarkTheme();if(w.WindowSetBackgroundColour)w.WindowSetBackgroundColour(24,24,24,255);}else{if(w.WindowSetLightTheme)w.WindowSetLightTheme();if(w.WindowSetBackgroundColour)w.WindowSetBackgroundColour(238,238,238,255);}}catch(e){}})()`
 
 // ensureDesktopLiteEdition marks this process as Lite. cmd/desktop is the
 // Lite app; packaged builds also inject this via ldflags. wails dev often
@@ -192,25 +190,18 @@ func main() {
 	// For macOS .app bundle, the working directory is usually "/" or the MacOS folder.
 	// We need to change the working directory to the Resources folder where our configs are.
 	execPath, errPath := os.Executable()
-	// A packaged .app keeps config under Contents/Resources. wails dev also
-	// runs from a .app, but that bundle has no copied config; stay in the
-	// repo and use config/ there.
-	if errPath == nil && strings.Contains(execPath, ".app/Contents/MacOS") {
-		resPath := filepath.Join(filepath.Dir(filepath.Dir(execPath)), "Resources")
-		if _, err := os.Stat(filepath.Join(resPath, "config", "config.yaml")); err == nil {
-			_ = os.Chdir(resPath)
-		}
+	configRoot, hasConfigRoot := "", false
+	if errPath == nil {
+		configRoot, hasConfigRoot = desktopConfigRoot(execPath)
 	}
-	if _, err := os.Stat(filepath.Join("config", "config.yaml")); os.IsNotExist(err) {
-		// wails dev 的 cwd 是 cmd/desktop。仓库配置在上两级。
-		repoRoot := filepath.Clean(filepath.Join("..", ".."))
-		if _, err := os.Stat(filepath.Join(repoRoot, "config", "config.yaml")); err == nil {
-			_ = os.Chdir(repoRoot)
-		}
+	if hasConfigRoot {
+		_ = os.Chdir(configRoot)
 	}
 
-	// Load .env explicitly for the desktop app so DB_DRIVER gets loaded
-	_ = godotenv.Load()
+	// Load .env explicitly for the desktop app so DB_DRIVER gets loaded.
+	if err := loadDesktopEnv(configRoot, hasConfigRoot); err != nil {
+		panic(err)
+	}
 	// wails dev picks up the repo .env, which may ask for Redis streams
 	// without REDIS_ADDR. go-redis then dials localhost:6379 and aborts
 	// startup. Lite has no Redis; keep the in-memory stream manager.
@@ -238,20 +229,16 @@ func main() {
 	}
 	runtime.LogStartupEnv(context.Background())
 
+	// Install prefs readers before BuildContainer. The host sandbox is created
+	// during that call and keeps the loader functions it was given; decorating
+	// the container afterwards does not rebuild it.
+	container.SetHostApprovalModeLoader(LoadApprovalMode)
+	container.SetHostProjectDirsLoader(LoadProjectDirs)
+
 	// Build dependency injection container
 	c := container.BuildContainer(runtime.GetContainer())
-	if err := c.Decorate(func(container.HostApprovalModeLoader) container.HostApprovalModeLoader {
-		return LoadApprovalMode
-	}); err != nil {
-		panic(fmt.Sprintf("wire desktop approval mode: %v", err))
-	}
-	if err := c.Decorate(func(session.HostProjectDirsLoader) session.HostProjectDirsLoader {
-		return LoadProjectDirs
-	}); err != nil {
-		panic(fmt.Sprintf("wire desktop project dirs: %v", err))
-	}
 
-	// Initialize the WeKnora App struct
+	// Initialize the Gamelib App struct
 	app := NewApp()
 	setupBytes := make([]byte, 32)
 	if _, err := rand.Read(setupBytes); err != nil {
@@ -367,12 +354,6 @@ func main() {
 			return
 		}
 	})
-	FileMenu.AddText("Check for Updates...", nil, func(_ *menu.CallbackData) {
-		if app.ctx == nil {
-			return
-		}
-		checkUpdate(app.ctx, desktopAboutVersion(), true, false)
-	})
 	FileMenu.AddSeparator()
 	FileMenu.AddText("Quit", keys.CmdOrCtrl("q"), func(_ *menu.CallbackData) {
 		app.shutdown(context.Background())
@@ -411,11 +392,11 @@ func main() {
 			// 注入真实 API 根路径（与 window.location.origin 不同）；无 Go 绑定时仍可显示。
 			if u := strings.TrimSpace(app.backendURL); u != "" {
 				apiRoot := strings.TrimRight(u, "/") + "/api/v1"
-				inject := fmt.Sprintf(`try{window.__WEKNORA_API_BASE__=%s}catch(e){}`, strconv.Quote(apiRoot))
+				inject := fmt.Sprintf(`try{window.__GAMELIB_API_BASE__=%s}catch(e){}`, strconv.Quote(apiRoot))
 				wailsruntime.WindowExecJS(ctx, inject)
 			}
 			if lan := strings.TrimSpace(app.apiLanBaseURL); lan != "" {
-				injectLan := fmt.Sprintf(`try{window.__WEKNORA_API_LAN_BASE__=%s}catch(e){}`, strconv.Quote(lan))
+				injectLan := fmt.Sprintf(`try{window.__GAMELIB_API_LAN_BASE__=%s}catch(e){}`, strconv.Quote(lan))
 				wailsruntime.WindowExecJS(ctx, injectLan)
 			}
 		},
@@ -450,7 +431,7 @@ func configureDesktopStorage(execPath string) {
 	targetDataDir := filepath.Join(appSupportDir, "data")
 	migrateLegacyDesktopData(legacyResourcesDir, targetDataDir)
 
-	dbPath := resolveDesktopDataPath(os.Getenv("DB_PATH"), filepath.Join("data", "weknora.db"), appSupportDir)
+	dbPath := resolveDesktopDataPath(os.Getenv("DB_PATH"), filepath.Join("data", "gamelib.db"), appSupportDir)
 
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		logger.Warnf(context.Background(), "Failed to create desktop DB directory %s: %v", filepath.Dir(dbPath), err)
@@ -459,7 +440,7 @@ func configureDesktopStorage(execPath string) {
 	_ = os.Setenv("DB_PATH", dbPath)
 }
 
-// configureDesktopFileStorage points Lite file uploads at ~/.weknora/data/files.
+// configureDesktopFileStorage points Lite file uploads at ~/.gamelib/data/files.
 // wails dev is not always inside a packaged .app, so this runs for every
 // desktop process. An explicit absolute directory is kept; the Docker default
 // /data/files is not writable on macOS and is replaced. Uploads move over from
@@ -486,7 +467,7 @@ func configureDesktopFileStorage(execPath string) {
 }
 
 func desktopLocalFilesDir(home string) string {
-	return filepath.Join(home, ".weknora", "data", "files")
+	return filepath.Join(home, ".gamelib", "data", "files")
 }
 
 func useDesktopFilesDir(raw string) bool {
@@ -541,7 +522,7 @@ func defaultMacAppSupportDir(execPath string) (string, error) {
 		return "", err
 	}
 
-	appName := "WeKnora Lite"
+	appName := "Gamelib Lite"
 	if idx := strings.Index(execPath, ".app/Contents/MacOS"); idx >= 0 {
 		bundleName := filepath.Base(execPath[:idx+4])
 		if trimmed := strings.TrimSuffix(bundleName, ".app"); trimmed != "" {

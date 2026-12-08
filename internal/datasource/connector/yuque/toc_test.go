@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/datasource"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/datasource"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // --- helpers ---
@@ -125,6 +125,28 @@ func TestBuildTOCPaths_CycleTerminates(t *testing.T) {
 	// than the fact that this returns at all.
 	if got := len(segs[101]); got != 2 {
 		t.Errorf("len(segs[101]) = %d, want 2 (walk must stop at the cycle)", got)
+	}
+}
+
+func TestBuildTOCPaths_DepthCountsUntitledAncestors(t *testing.T) {
+	nodes := []v2TOCNode{tocTitle("root", "", "Beyond depth limit")}
+	parent := "root"
+	for depth := range maxTOCDepth - 1 {
+		uuid := strconv.Itoa(depth)
+		nodes = append(nodes, tocTitle(uuid, parent, " "))
+		parent = uuid
+	}
+	nodes = append(nodes,
+		tocTitle("group", parent, "Immediate group"),
+		tocDoc("doc", "group", 101, "Doc"),
+	)
+
+	segs, inTOC := buildTOCPaths(nodes)
+	if !inTOC[101] {
+		t.Fatal("document should remain in the TOC")
+	}
+	if got := segs[101]; len(got) != 1 || got[0] != "Immediate group" {
+		t.Errorf("segs[101] = %v, want only the immediate group", got)
 	}
 }
 

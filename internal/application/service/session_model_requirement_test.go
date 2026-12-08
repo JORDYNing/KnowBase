@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +29,7 @@ func TestResolveChatModelIDRequiresConfiguredAgentModel(t *testing.T) {
 		SummaryModelID: "builtin-chat",
 	}
 
-	modelID, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
+	modelID, _, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
 
 	require.Error(t, err)
 	assert.Empty(t, modelID)
@@ -50,7 +50,7 @@ func TestResolveChatModelIDRejectsUnavailableConfiguredAgentModel(t *testing.T) 
 		},
 	}
 
-	modelID, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
+	modelID, _, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
 
 	require.Error(t, err)
 	assert.Empty(t, modelID)
@@ -78,7 +78,7 @@ func TestResolveChatModelIDUsesValidConfiguredAgentModel(t *testing.T) {
 		},
 	}
 
-	modelID, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
+	modelID, _, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "agent-chat", modelID)
@@ -110,7 +110,7 @@ func TestResolveChatModelIDRejectsNonChatSummaryModelOverride(t *testing.T) {
 		SummaryModelID: "rerank-only",
 	}
 
-	modelID, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
+	modelID, _, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "agent-chat", modelID)
@@ -142,7 +142,7 @@ func TestResolveChatModelIDUsesValidSummaryModelOverride(t *testing.T) {
 		SummaryModelID: "override-chat",
 	}
 
-	modelID, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
+	modelID, _, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "override-chat", modelID)
@@ -161,6 +161,7 @@ func TestResolveChatModelIDWikiFixerFallsBackToKnowledgeBaseModel(t *testing.T) 
 		knowledgeBaseService: &fakeAgentKnowledgeBaseService{
 			kb: &types.KnowledgeBase{
 				ID:             "wiki-kb",
+				TenantID:       1,
 				SummaryModelID: "wiki-chat",
 			},
 		},
@@ -168,11 +169,13 @@ func TestResolveChatModelIDWikiFixerFallsBackToKnowledgeBaseModel(t *testing.T) 
 	req := &types.QARequest{
 		Session: &types.Session{},
 		CustomAgent: &types.CustomAgent{
-			ID: types.BuiltinWikiFixerID,
+			ID:        types.BuiltinWikiFixerID,
+			IsBuiltin: true,
 		},
 	}
 
-	modelID, err := svc.resolveChatModelID(context.Background(), req, []string{"wiki-kb"}, nil)
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(1))
+	modelID, _, err := svc.resolveChatModelID(ctx, req, []string{"wiki-kb"}, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "wiki-chat", modelID)
@@ -183,8 +186,9 @@ func TestResolveChatModelIDWikiFixerFallsBackToAvailableModel(t *testing.T) {
 		modelService: &stubModelService{
 			availableModels: []*types.Model{
 				{
-					ID:   "system-chat",
-					Type: types.ModelTypeKnowledgeQA,
+					ID:     "system-chat",
+					Type:   types.ModelTypeKnowledgeQA,
+					Status: types.ModelStatusActive,
 				},
 			},
 		},
@@ -192,42 +196,43 @@ func TestResolveChatModelIDWikiFixerFallsBackToAvailableModel(t *testing.T) {
 	req := &types.QARequest{
 		Session: &types.Session{},
 		CustomAgent: &types.CustomAgent{
-			ID: types.BuiltinWikiFixerID,
+			ID:        types.BuiltinWikiFixerID,
+			IsBuiltin: true,
 		},
 	}
 
-	modelID, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
+	modelID, _, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "system-chat", modelID)
 }
 
-// A shared agent executes in its owner's workspace; the override would pick
-// any of the owner's models there, so the configured model is used instead.
-func TestResolveChatModelIDIgnoresOverrideForSharedAgents(t *testing.T) {
+func TestResolveChatModelIDFallbackIsLimitedToInternalBuiltins(t *testing.T) {
 	svc := &sessionService{
 		modelService: &stubModelService{
-			modelsByID: map[string]*types.Model{
-				"agent-chat":        {ID: "agent-chat", Type: types.ModelTypeKnowledgeQA},
-				"owner-other-model": {ID: "owner-other-model", Type: types.ModelTypeKnowledgeQA},
+			availableModels: []*types.Model{
+				{ID: "system-chat", Type: types.ModelTypeKnowledgeQA, Status: types.ModelStatusActive},
 			},
 		},
 	}
-	req := &types.QARequest{
-		Session: &types.Session{},
-		CustomAgent: &types.CustomAgent{
-			ID:     "agent-1",
-			Config: types.CustomAgentConfig{ModelID: "agent-chat"},
-		},
-		SummaryModelID:      "owner-other-model",
-		SharedAgentReadOnly: true,
+	assistant := &types.QARequest{
+		Session:     &types.Session{},
+		CustomAgent: &types.CustomAgent{ID: types.BuiltinGamelibAssistantID, IsBuiltin: true},
 	}
-
-	modelID, err := svc.resolveChatModelID(context.Background(), req, nil, nil)
-
+	modelID, _, err := svc.resolveChatModelID(context.Background(), assistant, nil, nil)
 	require.NoError(t, err)
-	assert.Equal(t, "agent-chat", modelID)
+	assert.Equal(t, "system-chat", modelID)
+
+	stored := &types.QARequest{
+		Session:     &types.Session{},
+		CustomAgent: &types.CustomAgent{ID: types.BuiltinGamelibAssistantID},
+	}
+	_, _, err = svc.resolveChatModelID(context.Background(), stored, nil, nil)
+	assert.Error(t, err, "an agent record that only reuses the ID gets no fallback")
 }
+
+// A shared agent executes in its owner's workspace; the override would pick
+// any of the owner's models there, so the configured model is used instead.
 
 // Quick-answer mode follows the same rule as agent mode: the request switch
 // only opts a turn in and cannot enable search the agent turns off.

@@ -4,15 +4,19 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/infrastructure/docparser/anydoc"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/infrastructure/docparser/anydoc"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // stubRemote stands in for the docreader client. NewReader only ever hands it
 // back, so the embedded interface is never called — and would panic if routing
 // ever sent a parse here by mistake.
 type stubRemote struct{ interfaces.DocReader }
+
+func (*stubRemote) ListEngines(context.Context, map[string]string) ([]types.ParserEngineInfo, error) {
+	return []types.ParserEngineInfo{{Name: "markitdown", Available: true}}, nil
+}
 
 func TestNewReaderRoutesByEngine(t *testing.T) {
 	ctx := context.Background()
@@ -62,15 +66,6 @@ func TestNewReaderReportsDisconnectedDocReader(t *testing.T) {
 	}
 }
 
-func TestNewReaderRequiresWeKnoraCloudCredentials(t *testing.T) {
-	_, err := NewReader(context.Background(), WeKnoraCloudEngineName, "docx", false, ReaderDeps{
-		WeKnoraCloudCredentials: func(context.Context) *types.WeKnoraCloudCredentials { return nil },
-	})
-	if err == nil {
-		t.Fatal("NewReader succeeded without credentials, want an error")
-	}
-}
-
 // The anydoc engine is only linked into builds tagged `anydoc`; everywhere
 // else it must be listed as unavailable and refuse to build a reader, so a
 // knowledge base configured for it fails loudly instead of parsing with
@@ -109,4 +104,62 @@ func TestListAllEnginesIncludesAnydoc(t *testing.T) {
 		return
 	}
 	t.Fatal("anydoc engine not found in the engine list")
+}
+
+type advertisedRemote struct {
+	interfaces.DocReader
+	engines []types.ParserEngineInfo
+	err     error
+	reads   int
+}
+
+func (r *advertisedRemote) ListEngines(context.Context, map[string]string) ([]types.ParserEngineInfo, error) {
+	return r.engines, r.err
+}
+func (r *advertisedRemote) Read(context.Context, *types.ReadRequest) (*types.ReadResult, error) {
+	r.reads++
+	return &types.ReadResult{}, nil
+}
+
+func TestExplicitParserRequiresAvailableCatalogEntry(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		engines   []types.ParserEngineInfo
+		wantError bool
+	}{
+		{name: "unknown", wantError: true},
+		{name: "unavailable", engines: []types.ParserEngineInfo{{Name: "custom-parser", Available: false, UnavailableReason: "not configured"}}, wantError: true},
+		{name: "advertised", engines: []types.ParserEngineInfo{{Name: "custom-parser", Available: true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			remote := &advertisedRemote{engines: tc.engines}
+			reader, err := NewReader(context.Background(), "custom-parser", "docx", false, ReaderDeps{Remote: remote})
+			if tc.wantError {
+				if err == nil || reader != nil {
+					t.Fatal("stale or unavailable parser was accepted")
+				}
+			} else if err != nil || reader != remote {
+				t.Fatalf("valid remote parser rejected: %v", err)
+			}
+			if remote.reads != 0 {
+				t.Fatal("engine resolution must never submit a parse request")
+			}
+		})
+	}
+}
+
+// A knowledge base rule that pins xlsx to the self-hosted MinerU engine must
+// build the MinerU reader instead of falling through to the docreader.
+func TestNewReaderRoutesXlsxToMinerU(t *testing.T) {
+	deps := ReaderDeps{
+		Remote:    &stubRemote{},
+		Overrides: map[string]string{"mineru_endpoint": "http://mineru.example:8000"},
+	}
+	reader, err := NewReader(context.Background(), MinerUEngineName, "xlsx", false, deps)
+	if err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
+	if _, ok := reader.(*MinerUReader); !ok {
+		t.Fatalf("reader = %T, want *MinerUReader", reader)
+	}
 }

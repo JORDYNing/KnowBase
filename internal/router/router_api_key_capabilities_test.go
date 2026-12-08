@@ -4,10 +4,10 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/handler"
-	sessionhandler "github.com/Tencent/WeKnora/internal/handler/session"
-	"github.com/Tencent/WeKnora/internal/middleware"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/handler"
+	sessionhandler "github.com/JORDYNing/KnowBase/internal/handler/session"
+	"github.com/JORDYNing/KnowBase/internal/middleware"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -61,6 +61,15 @@ func TestPlatformControlPlaneRoutesDeclarePlatformCapabilities(t *testing.T) {
 		{http.MethodGet, "/api/v1/system/admin/settings", types.APIKeyCapabilitySystemSettingsRead},
 		{http.MethodPut, "/api/v1/system/admin/settings/:key", types.APIKeyCapabilitySystemSettingsManage},
 		{http.MethodGet, "/api/v1/system/admin/runtime/queues", types.APIKeyCapabilitySystemRuntimeRead},
+		{http.MethodGet, "/api/v1/system/admin/runtime/documents", types.APIKeyCapabilitySystemRuntimeRead},
+		{
+			http.MethodGet, "/api/v1/system/admin/runtime/documents/:knowledge_id",
+			types.APIKeyCapabilitySystemRuntimeRead,
+		},
+		{
+			http.MethodPost, "/api/v1/system/admin/runtime/documents/wiki-start",
+			types.APIKeyCapabilitySystemRuntimeManage,
+		},
 		{http.MethodPost, "/api/v1/system/admin/runtime/queues/:queue/tasks/:task_id/actions/:action", types.APIKeyCapabilitySystemRuntimeManage},
 		{http.MethodDelete, "/api/v1/system/admin/runtime/queues/:queue/archived", types.APIKeyCapabilitySystemRuntimeManage},
 	}
@@ -158,6 +167,7 @@ func TestAgentReadRoutesDeclareReadAgentsCapability(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/agents/placeholders"},
 		{http.MethodGet, "/api/v1/agents/type-presets"},
+		{http.MethodGet, "/api/v1/agents/tools"},
 		{http.MethodGet, "/api/v1/agents"},
 		{http.MethodGet, "/api/v1/agents/:id"},
 		{http.MethodGet, "/api/v1/agents/:id/suggested-questions"},
@@ -228,6 +238,7 @@ func TestKnowledgeBaseManagementRoutesDeclareManageKBsCapability(t *testing.T) {
 		path   string
 	}{
 		{http.MethodPut, "/api/v1/knowledge-bases/:id"},
+		{http.MethodPatch, "/api/v1/knowledge-bases/:id"},
 		{http.MethodDelete, "/api/v1/knowledge-bases/:id"},
 		{http.MethodPost, "/api/v1/initialization/initialize/:kbId"},
 		{http.MethodPut, "/api/v1/initialization/config/:kbId"},
@@ -348,7 +359,6 @@ func TestTenantInfrastructureRoutesDeclareSpecificCapabilities(t *testing.T) {
 	RegisterEmbedChannelRoutes(v1, &handler.EmbedChannelHandler{}, g)
 	RegisterIMChannelRoutes(v1, &handler.IMHandler{}, g)
 	RegisterDataSourceRoutes(v1, &handler.DataSourceHandler{}, &handler.DataSourceCredentialsHandler{}, g)
-	RegisterWeKnoraCloudRoutes(v1, &handler.WeKnoraCloudHandler{}, g)
 
 	capabilitiesPolicy := mustLookupAPIKeyPolicy(t, g, http.MethodGet, "/api/v1/system/capabilities")
 	if capabilitiesPolicy.RequireFullAccess || len(capabilitiesPolicy.Capabilities) != 0 {
@@ -371,13 +381,13 @@ func TestTenantInfrastructureRoutesDeclareSpecificCapabilities(t *testing.T) {
 			http.MethodPost, "/api/v1/mcp-services/:id/usage-instructions/generate",
 			types.APIKeyCapabilityManageMCPServices,
 		},
+		{http.MethodPost, "/api/v1/mcp-services/:id/oauth/assertion", types.APIKeyCapabilityManageMCPServices},
 		{http.MethodGet, "/api/v1/web-search-providers", types.APIKeyCapabilityManageWebSearch},
 		{http.MethodGet, "/api/v1/vector-stores", types.APIKeyCapabilityManageVectorStores},
 		{http.MethodGet, "/api/v1/storage-backends", types.APIKeyCapabilityManageStorageBackends},
 		{http.MethodGet, "/api/v1/embed-channels", types.APIKeyCapabilityManageChannels},
 		{http.MethodGet, "/api/v1/im-channels", types.APIKeyCapabilityManageChannels},
 		{http.MethodGet, "/api/v1/datasource", types.APIKeyCapabilityManageDataSources},
-		{http.MethodGet, "/api/v1/models/weknoracloud/status", types.APIKeyCapabilityManageModels},
 	}
 
 	for _, tc := range cases {
@@ -411,6 +421,8 @@ func TestSandboxConfigRoutesRequireFullAccessOnly(t *testing.T) {
 		{http.MethodPut, "/api/v1/sandbox-configs/:id"},
 		{http.MethodDelete, "/api/v1/sandbox-configs/:id"},
 		{http.MethodGet, "/api/v1/sandbox-configs/:id/sandboxes"},
+		{http.MethodGet, "/api/v1/sandbox-configs/:id/user-sandboxes"},
+		{http.MethodPost, "/api/v1/sandbox-configs/:id/user-sandboxes/:digest/release"},
 		{http.MethodGet, "/api/v1/sandbox-configs/:id/skills"},
 		{http.MethodPost, "/api/v1/sandbox-configs/:id/skills"},
 		{http.MethodGet, "/api/v1/sandbox-configs/:id/skills/:skillId"},
@@ -506,69 +518,6 @@ func TestTenantMemberRoutesDeclareManageMembersCapability(t *testing.T) {
 	}
 }
 
-func TestOrganizationRoutesDeclareManageSpacesCapability(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	g := &rbacGuards{}
-	v1 := gin.New().Group("/api/v1")
-
-	RegisterOrganizationRoutes(v1, &handler.OrganizationHandler{}, g)
-
-	cases := []struct {
-		method string
-		path   string
-	}{
-		{http.MethodPost, "/api/v1/organizations"},
-		{http.MethodGet, "/api/v1/organizations"},
-		{http.MethodPost, "/api/v1/organizations/join"},
-		{http.MethodGet, "/api/v1/organizations/search"},
-		{http.MethodPut, "/api/v1/organizations/:id"},
-		{http.MethodPost, "/api/v1/organizations/:id/invite-code"},
-		{http.MethodGet, "/api/v1/organizations/:id/members"},
-		{http.MethodPut, "/api/v1/organizations/:id/members/:tenant_id"},
-		{http.MethodGet, "/api/v1/shared-knowledge-bases"},
-		{http.MethodGet, "/api/v1/shared-agents"},
-		{http.MethodPost, "/api/v1/shared-agents/disabled"},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
-			policy := mustLookupAPIKeyPolicy(t, g, tc.method, tc.path)
-			if !policy.RequireFullAccess {
-				t.Fatal("policy should require full access without a matching capability")
-			}
-			if !policyHasCapability(policy, types.APIKeyCapabilityManageSpaces) {
-				t.Fatalf("policy capabilities = %#v, want manage_spaces", policy.Capabilities)
-			}
-		})
-	}
-
-	// KB/agent share management is open to full-access keys (tenant-wide
-	// authority) but never via a capability.
-	shareRoutes := []struct {
-		method string
-		path   string
-	}{
-		{http.MethodPost, "/api/v1/knowledge-bases/:id/shares"},
-		{http.MethodGet, "/api/v1/knowledge-bases/:id/shares"},
-		{http.MethodPut, "/api/v1/knowledge-bases/:id/shares/:share_id"},
-		{http.MethodDelete, "/api/v1/knowledge-bases/:id/shares/:share_id"},
-		{http.MethodPost, "/api/v1/agents/:id/shares"},
-		{http.MethodGet, "/api/v1/agents/:id/shares"},
-		{http.MethodDelete, "/api/v1/agents/:id/shares/:share_id"},
-	}
-	for _, tc := range shareRoutes {
-		t.Run("share "+tc.method+" "+tc.path, func(t *testing.T) {
-			policy := mustLookupAPIKeyPolicy(t, g, tc.method, tc.path)
-			if !policy.RequireFullAccess {
-				t.Fatal("share route should require full access for API keys")
-			}
-			if len(policy.Capabilities) != 0 {
-				t.Fatalf("share route must not be granted by any capability: %#v", policy.Capabilities)
-			}
-		})
-	}
-}
-
 func TestChunkerPreviewRouteRequiresRetrieveOrIngestCapability(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	g := &rbacGuards{}
@@ -606,6 +555,7 @@ func TestKnowledgeBatchWriteRoutesDeclareIngestCapability(t *testing.T) {
 		{http.MethodPost, "/api/v1/knowledge/move"},
 		{http.MethodPost, "/api/v1/knowledge/batch-delete"},
 		{http.MethodPost, "/api/v1/knowledge/batch-reparse"},
+		{http.MethodPost, "/api/v1/knowledge-bases/:id/rebuild-index"},
 		{http.MethodPut, "/api/v1/knowledge/tags"},
 	}
 	for _, tc := range cases {

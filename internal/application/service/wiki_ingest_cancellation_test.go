@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	apprepo "github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
@@ -160,6 +160,12 @@ func (wikiLookupModelService) GetChatModel(context.Context, string) (chat.Chat, 
 type wikiLookupEmptyChunks struct{ interfaces.ChunkRepository }
 
 func (wikiLookupEmptyChunks) ListChunksByKnowledgeID(context.Context, uint64, string) ([]*types.Chunk, error) {
+	return nil, nil
+}
+
+func (wikiLookupEmptyChunks) ListChunksByKnowledgeIDAndTypes(
+	context.Context, uint64, string, []types.ChunkType,
+) ([]*types.Chunk, error) {
 	return nil, nil
 }
 

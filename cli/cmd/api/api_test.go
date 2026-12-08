@@ -19,10 +19,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	"github.com/Tencent/WeKnora/cli/internal/prompt"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/prompt"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // fakeAPISvc is a test double for Service that delegates each call to a
@@ -306,12 +306,12 @@ func TestAPI_PathWithoutSlash(t *testing.T) {
 	}
 }
 
-// withRootHarness wraps `weknora api ...` under a synthetic root cmd that
+// withRootHarness wraps `gamelib api ...` under a synthetic root cmd that
 // registers the global persistent flags (mirrors addGlobalFlags in
 // cmd/root.go). Required because api's NewCmd doesn't register --yes /
 // --format / --jq itself — it inherits them from root in production.
 func withRootHarness(api *cobra.Command, args ...string) *cobra.Command {
-	root := &cobra.Command{Use: "weknora"}
+	root := &cobra.Command{Use: "gamelib"}
 	pf := root.PersistentFlags()
 	pf.BoolP("yes", "y", false, "")
 	pf.String("format", "", "")
@@ -325,7 +325,7 @@ func withRootHarness(api *cobra.Command, args ...string) *cobra.Command {
 }
 
 // TestAPI_DELETE_RequiresConfirmation pins the exit-10 protocol on the
-// escape-hatch DELETE path: agent invokes `weknora api DELETE /...` without
+// escape-hatch DELETE path: agent invokes `gamelib api DELETE /...` without
 // -y/--yes, must get input.confirmation_required + exit 10. Confirmation is
 // enforced in NewCmd.RunE (not runAPI), so the test drives the cobra cmd.
 func TestAPI_DELETE_RequiresConfirmation(t *testing.T) {
@@ -659,7 +659,7 @@ func TestAPI_PaginateServerCapsPageSize(t *testing.T) {
 }
 
 // TestAPI_PUT_RequiresConfirmation pins the exit-10 write gate on the
-// escape-hatch PUT path: `weknora api -X PUT /...` mutates server state the
+// escape-hatch PUT path: `gamelib api -X PUT /...` mutates server state the
 // same way a typed `kb update` does, so it must require -y (exit 10) rather
 // than silently writing. Regression: only DELETE was gated, letting an agent
 // bypass the write-confirmation protocol via raw PUT/PATCH.
@@ -707,5 +707,15 @@ func TestAPI_POST_NotGated(t *testing.T) {
 	}
 	if !called {
 		t.Error("POST handler not called - POST must not be gated")
+	}
+}
+
+func TestFieldBodyPreservesUnsignedID(t *testing.T) {
+	body, err := buildFieldBody([]string{"tenant_id=18446744073709551615", "label=NaN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != `{"label":"NaN","tenant_id":18446744073709551615}` {
+		t.Errorf("unexpected request: %s", body)
 	}
 }

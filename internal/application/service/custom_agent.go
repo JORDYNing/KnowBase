@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/agent/tools"
-	"github.com/Tencent/WeKnora/internal/application/access"
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/application/access"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/google/uuid"
 )
 
@@ -36,14 +36,12 @@ const (
 
 // customAgentService implements the CustomAgentService interface
 type customAgentService struct {
-	repo           interfaces.CustomAgentRepository
-	chunkRepo      interfaces.ChunkRepository
-	kbService      interfaces.KnowledgeBaseService
-	kbShareService interfaces.KBShareService
-	wikiPageRepo   interfaces.WikiPageRepository
-	tagRepo        interfaces.KnowledgeTagRepository
-	knowledgeRepo  interfaces.KnowledgeRepository
-	agentShareRepo interfaces.AgentShareRepository
+	repo          interfaces.CustomAgentRepository
+	chunkRepo     interfaces.ChunkRepository
+	kbService     interfaces.KnowledgeBaseService
+	wikiPageRepo  interfaces.WikiPageRepository
+	tagRepo       interfaces.KnowledgeTagRepository
+	knowledgeRepo interfaces.KnowledgeRepository
 }
 
 // NewCustomAgentService creates a new custom agent service
@@ -51,21 +49,17 @@ func NewCustomAgentService(
 	repo interfaces.CustomAgentRepository,
 	chunkRepo interfaces.ChunkRepository,
 	kbService interfaces.KnowledgeBaseService,
-	kbShareService interfaces.KBShareService,
 	wikiPageRepo interfaces.WikiPageRepository,
 	tagRepo interfaces.KnowledgeTagRepository,
 	knowledgeRepo interfaces.KnowledgeRepository,
-	agentShareRepo interfaces.AgentShareRepository,
 ) interfaces.CustomAgentService {
 	return &customAgentService{
-		repo:           repo,
-		chunkRepo:      chunkRepo,
-		kbService:      kbService,
-		kbShareService: kbShareService,
-		wikiPageRepo:   wikiPageRepo,
-		tagRepo:        tagRepo,
-		knowledgeRepo:  knowledgeRepo,
-		agentShareRepo: agentShareRepo,
+		repo:          repo,
+		chunkRepo:     chunkRepo,
+		kbService:     kbService,
+		wikiPageRepo:  wikiPageRepo,
+		tagRepo:       tagRepo,
+		knowledgeRepo: knowledgeRepo,
 	}
 }
 
@@ -101,16 +95,11 @@ func (s *customAgentService) CreateAgent(ctx context.Context, agent *types.Custo
 	agent.CreatedAt = time.Now()
 	agent.UpdatedAt = time.Now()
 
-	// Ensure agent mode is set for user-created agents
-	if agent.Config.AgentMode == "" {
-		agent.Config.AgentMode = types.AgentModeQuickAnswer
-	}
-
 	// Cannot create built-in agents
 	agent.IsBuiltin = false
 
 	// Set defaults
-	agent.EnsureDefaults()
+	agent.EnsureCreationDefaults()
 	if err := agent.Config.QuestionSuggestions.Validate(); err != nil {
 		return nil, err
 	}
@@ -175,7 +164,6 @@ func (s *customAgentService) GetAgentByID(ctx context.Context, id string) (*type
 	return agent, nil
 }
 
-// GetAgentByIDAndTenant retrieves an agent by ID and tenant (for shared agents; does not resolve built-in)
 func (s *customAgentService) GetAgentByIDAndTenant(ctx context.Context, id string, tenantID uint64) (*types.CustomAgent, error) {
 	if id == "" {
 		logger.Error(ctx, "Agent ID is empty")
@@ -307,9 +295,7 @@ func (s *customAgentService) UpdateAgent(
 		}
 		existingAgent.Avatar = *avatar
 	}
-	if err := s.checkSharedAgentKBScope(ctx, existingAgent, agent.Config); err != nil {
-		return nil, err
-	}
+
 	existingAgent.Config = agent.Config
 	existingAgent.UpdatedAt = time.Now()
 
@@ -330,35 +316,6 @@ func (s *customAgentService) UpdateAgent(
 
 	logger.Infof(ctx, "Custom agent updated successfully, ID: %s", agent.ID)
 	return existingAgent, nil
-}
-
-// checkSharedAgentKBScope keeps an edit from widening a shared agent's KB
-// scope beyond what the editor could share: the share was checked when it was
-// made, and receivers see the agent's current scope.
-func (s *customAgentService) checkSharedAgentKBScope(
-	ctx context.Context, existing *types.CustomAgent, config types.CustomAgentConfig,
-) error {
-	if s.agentShareRepo == nil || s.kbService == nil {
-		return nil
-	}
-	shares, err := s.agentShareRepo.ListByAgent(ctx, existing.ID)
-	if err != nil {
-		return err
-	}
-	shared := false
-	for _, share := range shares {
-		if share != nil && share.SourceTenantID == existing.TenantID {
-			shared = true
-			break
-		}
-	}
-	if !shared {
-		return nil
-	}
-	updated := *existing
-	updated.Config = config
-	userID, _ := types.UserIDFromContext(ctx)
-	return checkAgentKBScopeShareable(ctx, s.kbService.GetKnowledgeBasesByIDsOnly, existing, &updated, userID)
 }
 
 // updateBuiltinAgent updates a built-in agent's configuration (but not basic info)
@@ -664,13 +621,15 @@ func (s *customAgentService) getSuggestedQuestions(
 			// e.g. a quick-answer (RAG-only) agent doesn't surface wiki-only
 			// KBs whose wiki pages it could never answer from. Same filter
 			// the @ mention dropdown applies on the frontend.
-			capFilter := tools.DeriveKBFilterForAgent(agent.Config.AgentMode, agent.Config.AllowedTools)
+			mode, allowed := agent.Config.AgentMode, agent.Config.AllowedTools
+			capFilter := tools.DeriveKBFilterForAgent(mode, allowed)
+			accept := func(kb *types.KnowledgeBase) bool {
+				return capFilter.IsEmpty() || tools.KBSatisfiesAgentRequirements(kb.Capabilities(), mode, allowed)
+			}
 			for _, kb := range kbs {
-				if !capFilter.IsEmpty() &&
-					!tools.KBSatisfiesAgentRequirements(kb.Capabilities(), agent.Config.AgentMode, agent.Config.AllowedTools) {
-					continue
+				if accept(kb) {
+					effectiveKBIDs = append(effectiveKBIDs, kb.ID)
 				}
-				effectiveKBIDs = append(effectiveKBIDs, kb.ID)
 			}
 		case "selected":
 			effectiveKBIDs = agent.Config.KnowledgeBases
@@ -720,11 +679,6 @@ func (s *customAgentService) getSuggestedQuestions(
 		fetchLimit = 20
 	}
 
-	// Resolve each KB to the tenant whose chunks should be queried. Cross-tenant
-	// KBs reached via an organization share map to the source tenant ID; the chunk
-	// rows live under that tenant. Without this grouping a caller in tenant A
-	// querying a KB shared from tenant B would hit `tenant_id = A` and get zero
-	// rows back — the symptom is "suggested questions never appear for shared KBs".
 	scopeKBIDs := mergeUniqueStrings(queryKBIDs, resolvedTags.KnowledgeBaseIDs)
 	kbGroups := s.groupKBIDsByEffectiveTenant(ctx, scopeKBIDs)
 	// Always keep the caller's tenant in the iteration so knowledge_ids-only
@@ -883,10 +837,6 @@ type resolvedSuggestionTagScopes struct {
 	TagIDsByTenant   map[uint64][]string
 }
 
-// resolveSuggestionTagScopes keeps tag ownership separate from whole-KB
-// selection. Document tags become concrete knowledge IDs; FAQ tags remain
-// chunk tag filters. Scoped inputs also let shared-KB tags resolve against the
-// source tenant that owns the tag and chunk rows.
 func (s *customAgentService) resolveSuggestionTagScopes(
 	ctx context.Context,
 	tagScopes []types.TagScope,
@@ -1088,6 +1038,51 @@ func (s *customAgentService) truncateQuestions(questions []types.SuggestedQuesti
 	return questions
 }
 
+type wikiSuggestionTemplateEntry struct {
+	locale        string
+	conceptPrefix string
+	conceptSuffix string
+	aboutPrefix   string
+	aboutSuffix   string
+}
+
+// wikiSuggestionTemplates wraps a page title into a question per locale.
+// Korean and Japanese put the particle after the title, so they only use
+// the suffix. Exact locale wins, then the first entry in the same
+// language; anything else gets the bare title. Locales are lower-case.
+var wikiSuggestionTemplates = [...]wikiSuggestionTemplateEntry{
+	{"zh-cn", "什么是", "？", "介绍一下", ""},
+	{"zh-tw", "什麼是", "？", "介紹一下", ""},
+	{"zh-hk", "什麼是", "？", "介紹一下", ""},
+	{"zh-hant", "什麼是", "？", "介紹一下", ""},
+	{"en-us", "What is ", "?", "Tell me about ", ""},
+	{"ru-ru", "Что такое ", "?", "Расскажи о ", ""},
+	{"ko-kr", "", "란 무엇인가요?", "", "에 대해 알려주세요"},
+	{"ja-jp", "", "とは？", "", "について教えて"},
+}
+
+// wikiSuggestionTemplate picks the exact locale, else the first template in
+// the same language (en-GB → en-US), else nothing.
+func wikiSuggestionTemplate(locale string) (wikiSuggestionTemplateEntry, bool) {
+	locale = strings.ToLower(locale)
+	language, _, _ := strings.Cut(locale, "-")
+	family := -1
+	for i, template := range wikiSuggestionTemplates {
+		if template.locale == locale {
+			return template, true
+		}
+		if family < 0 {
+			if templateLanguage, _, _ := strings.Cut(template.locale, "-"); templateLanguage == language {
+				family = i
+			}
+		}
+	}
+	if family < 0 {
+		return wikiSuggestionTemplateEntry{}, false
+	}
+	return wikiSuggestionTemplates[family], true
+}
+
 // wikiSuggestionFromPage converts a wiki page into a human-readable suggested
 // question string. The template is chosen per page type so the chip reads
 // naturally for that kind of content:
@@ -1106,17 +1101,15 @@ func wikiSuggestionFromPage(page *types.WikiPage, locale string) string {
 	if title == "" {
 		return ""
 	}
+	template, ok := wikiSuggestionTemplate(locale)
+	if !ok {
+		return title
+	}
 	switch page.PageType {
 	case types.WikiPageTypeConcept:
-		if isEnglishLocale(locale) {
-			return "What is " + title + "?"
-		}
-		return "什么是" + title + "？"
+		return template.conceptPrefix + title + template.conceptSuffix
 	case types.WikiPageTypeEntity, types.WikiPageTypeSummary:
-		if isEnglishLocale(locale) {
-			return "Tell me about " + title
-		}
-		return "介绍一下" + title
+		return template.aboutPrefix + title + template.aboutSuffix
 	default:
 		return title
 	}
@@ -1126,11 +1119,6 @@ func wikiSuggestionFromPage(page *types.WikiPage, locale string) string {
 // suggestion scope is a handful of @mentioned or retrieved documents.
 const maxSuggestionKnowledgeIDs = 50
 
-// readableSuggestionKnowledgeIDs keeps the documents the caller may read.
-// KB IDs are filtered the same way in groupKBIDsByEffectiveTenant, but
-// document IDs (from the request or a message snapshot, which records them
-// before a shared agent's scope is applied) reach a tenant's chunks directly:
-// each is resolved to its KB and checked, including a shared agent's scope.
 func (s *customAgentService) readableSuggestionKnowledgeIDs(ctx context.Context, knowledgeIDs []string) []string {
 	if len(knowledgeIDs) == 0 {
 		return knowledgeIDs
@@ -1141,14 +1129,14 @@ func (s *customAgentService) readableSuggestionKnowledgeIDs(ctx context.Context,
 	if len(knowledgeIDs) > maxSuggestionKnowledgeIDs {
 		knowledgeIDs = knowledgeIDs[:maxSuggestionKnowledgeIDs]
 	}
-	permissions := access.NewKBPermissions(ctx, s.kbShareService)
+	permissions := access.NewKBPermissions(ctx)
 	readable := make([]string, 0, len(knowledgeIDs))
 	for _, id := range knowledgeIDs {
 		knowledge, err := s.knowledgeRepo.GetKnowledgeByIDOnly(ctx, id)
 		if err != nil || knowledge == nil {
 			continue
 		}
-		ok, err := permissions.Check(knowledge.KnowledgeBaseID, knowledge.TenantID, types.OrgRoleViewer)
+		ok, err := permissions.Check(knowledge.KnowledgeBaseID, knowledge.TenantID, types.KBPermissionRead)
 		if err == nil && ok {
 			readable = append(readable, id)
 		}
@@ -1156,19 +1144,6 @@ func (s *customAgentService) readableSuggestionKnowledgeIDs(ctx context.Context,
 	return readable
 }
 
-// groupKBIDsByEffectiveTenant resolves each kbID to the tenant whose chunk
-// rows back that KB, so cross-tenant shares can be queried correctly:
-//   - In-tenant KBs map to the caller's tenant id.
-//   - KBs owned by another tenant are included only if the caller's tenant
-//     has at least Viewer access via an organization share, in which case
-//     the KB maps to its source tenant id (where the chunks actually live).
-//   - KBs the caller cannot reach (no membership, no share) are silently
-//     dropped — the suggestion endpoint never returns 403, it just shows
-//     nothing for that KB, mirroring how search results are scoped.
-//
-// The result is keyed by effective tenant id so the caller can issue one
-// chunk / wiki query per tenant group. Returns an empty (non-nil) map when
-// kbIDs is empty.
 func (s *customAgentService) groupKBIDsByEffectiveTenant(
 	ctx context.Context,
 	kbIDs []string,
@@ -1194,27 +1169,17 @@ func (s *customAgentService) groupKBIDsByEffectiveTenant(
 			kbByID[kb.ID] = kb
 		}
 	}
-	permissions := access.NewKBPermissions(ctx, s.kbShareService)
+	permissions := access.NewKBPermissions(ctx)
 	for _, kbID := range kbIDs {
 		kb := kbByID[kbID]
 		if kb == nil {
 			continue
 		}
-		ok, err := permissions.Check(kbID, kb.TenantID, types.OrgRoleViewer)
+		ok, err := permissions.Check(kbID, kb.TenantID, types.KBPermissionRead)
 		if err != nil || !ok {
 			continue
 		}
 		out[kb.TenantID] = append(out[kb.TenantID], kbID)
 	}
 	return out
-}
-
-// isEnglishLocale reports whether the locale string is an English variant.
-// Unknown / empty locales fall back to Chinese, matching the product default.
-func isEnglishLocale(locale string) bool {
-	switch locale {
-	case "en-US", "en", "en-GB":
-		return true
-	}
-	return false
 }

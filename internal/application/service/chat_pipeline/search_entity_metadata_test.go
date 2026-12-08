@@ -3,7 +3,7 @@ package chatpipeline
 import (
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/require"
 )
 

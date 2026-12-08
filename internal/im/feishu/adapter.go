@@ -1,4 +1,4 @@
-// Package feishu implements the Feishu (飞书) IM adapter for WeKnora, and with
+// Package feishu implements the Feishu (飞书) IM adapter for Gamelib, and with
 // it the Lark adapter: Feishu and Lark are the same product on two isolated
 // clouds (open.feishu.cn and open.larksuite.com) sharing one API surface, so a
 // single implementation serves both. A Region picks the cloud — see region.go.
@@ -14,6 +14,7 @@ package feishu
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -22,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -31,10 +33,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Tencent/WeKnora/internal/im"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/gin-gonic/gin"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 )
 
 // Compile-time checks for the optional IM capabilities implemented by Adapter.
@@ -66,8 +69,12 @@ type Adapter struct {
 	tokenMu    sync.Mutex
 	tokenCache string
 	tokenExpAt time.Time
-	botMu      sync.Mutex
-	botOpenID  string
+
+	// botOpenID is this app's own bot open_id. Feishu reports every bot
+	// mention with mentioned_type == "bot"; the open_id is what distinguishes
+	// this bot from other bots in the same group.
+	botOpenIDMu sync.Mutex
+	botOpenID   string
 }
 
 // NewAdapter creates a new adapter for the given region (RegionFeishu or RegionLark).
@@ -90,6 +97,55 @@ func NewAdapter(region Region, appID, appSecret, verificationToken, encryptKey, 
 		encryptKey:        encryptKey,
 		apiBaseURL:        apiBaseURL,
 	}, nil
+}
+
+// BotOpenID returns the app's own bot open_id, fetching and caching it on the
+// first use. Both the WebSocket and webhook event paths use this value to
+// distinguish a mention of this bot from mentions of other bots in a group.
+func (a *Adapter) BotOpenID(ctx context.Context) (string, error) {
+	a.botOpenIDMu.Lock()
+	defer a.botOpenIDMu.Unlock()
+
+	if a.botOpenID != "" {
+		return a.botOpenID, nil
+	}
+
+	accessToken, err := a.getTenantAccessToken(ctx)
+	if err != nil {
+		return "", fmt.Errorf("get access token: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.api("/open-apis/bot/v3/info"), nil)
+	if err != nil {
+		return "", fmt.Errorf("create bot info request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("request bot info: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	var result struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Bot  struct {
+			OpenID string `json:"open_id"`
+		} `json:"bot"`
+	}
+	if err := im.DecodeIMResponse(resp.Body, &result); err != nil {
+		return "", fmt.Errorf("decode bot info: %w", err)
+	}
+	if result.Code != 0 {
+		return "", fmt.Errorf("bot info error: code=%d msg=%s", result.Code, result.Msg)
+	}
+	if result.Bot.OpenID == "" {
+		return "", fmt.Errorf("bot info response missing open_id")
+	}
+
+	a.botOpenID = result.Bot.OpenID
+	return a.botOpenID, nil
 }
 
 // validateAPIBaseURL checks that a custom Feishu/Lark API base URL uses an
@@ -199,6 +255,7 @@ func (a *Adapter) VerifyCallback(c *gin.Context) error {
 		return fmt.Errorf("webhook verification secret is required")
 	}
 
+	im.LimitWebhookBody(c)
 	bodyBytes, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		return fmt.Errorf("read body: %w", err)
@@ -238,6 +295,7 @@ func (a *Adapter) VerifyCallback(c *gin.Context) error {
 
 // HandleURLVerification handles the Feishu URL verification challenge.
 func (a *Adapter) HandleURLVerification(c *gin.Context) bool {
+	im.LimitWebhookBody(c)
 	bodyBytes, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		return false
@@ -294,16 +352,14 @@ type feishuEvent struct {
 }
 
 type feishuMessage struct {
-	MessageID   string `json:"message_id"`
-	RootID      string `json:"root_id"`
-	ParentID    string `json:"parent_id"`
-	MessageType string `json:"message_type"`
-	ChatType    string `json:"chat_type"`
-	ChatID      string `json:"chat_id"`
-	Content     string `json:"content"`
-	Mentions    []struct {
-		ID *feishuSenderID `json:"id"`
-	} `json:"mentions"`
+	MessageID   string                 `json:"message_id"`
+	RootID      string                 `json:"root_id"`
+	ParentID    string                 `json:"parent_id"`
+	MessageType string                 `json:"message_type"`
+	ChatType    string                 `json:"chat_type"`
+	ChatID      string                 `json:"chat_id"`
+	Content     string                 `json:"content"`
+	Mentions    []*larkim.MentionEvent `json:"mentions,omitempty"`
 }
 
 type feishuSender struct {
@@ -316,6 +372,7 @@ type feishuSenderID struct {
 
 // ParseCallback parses a Feishu event callback into a unified IncomingMessage.
 func (a *Adapter) ParseCallback(c *gin.Context) (incoming *im.IncomingMessage, err error) {
+	im.LimitWebhookBody(c)
 	bodyBytes, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read body: %w", err)
@@ -360,18 +417,24 @@ func (a *Adapter) ParseCallback(c *gin.Context) (incoming *im.IncomingMessage, e
 	defer func() {
 		if incoming != nil {
 			for _, mention := range msg.Mentions {
-				if mention.ID != nil {
-					incoming.MentionedUserIDs = append(incoming.MentionedUserIDs, mention.ID.OpenID)
+				if mention != nil && mention.Id != nil && mention.Id.OpenId != nil {
+					incoming.MentionedUserIDs = append(incoming.MentionedUserIDs, *mention.Id.OpenId)
 				}
 			}
 		}
 	}()
 
-	// Compute thread ID: use root_id for threaded replies, or message_id for top-level messages.
-	threadID := msg.RootID
-	if threadID == "" {
-		threadID = msg.MessageID
+	// Keep mention metadata for the service's channel-specific group policy.
+	botOpenID := ""
+	if msg.ChatType == "group" && len(msg.Mentions) > 0 {
+		botOpenID, err = a.BotOpenID(c.Request.Context())
+		if err != nil {
+			logger.Warnf(c.Request.Context(), "[%s] failed to resolve bot open_id: %v", a.region.Label, err)
+		}
 	}
+
+	// Compute thread ID: use root_id for threaded replies, or message_id for top-level messages.
+	threadID := cmp.Or(msg.RootID, msg.MessageID)
 
 	// Determine chat type
 	chatType := im.ChatTypeDirect
@@ -397,18 +460,7 @@ func (a *Adapter) ParseCallback(c *gin.Context) (incoming *im.IncomingMessage, e
 			return nil, fmt.Errorf("unmarshal text content: %w", err)
 		}
 
-		// Strip @bot mention from group messages
-		content := textContent.Text
-		if chatType == im.ChatTypeGroup {
-			for strings.HasPrefix(content, "@_user_") {
-				idx := strings.Index(content, " ")
-				if idx >= 0 {
-					content = content[idx+1:]
-				} else {
-					break
-				}
-			}
-		}
+		content := renderTextMentions(textContent.Text, msg.Mentions, botOpenID, chatType)
 
 		return &im.IncomingMessage{
 			Platform:    a.region.Platform,
@@ -467,7 +519,7 @@ func (a *Adapter) ParseCallback(c *gin.Context) (incoming *im.IncomingMessage, e
 		}, nil
 
 	case "post":
-		message, err := parsePostContent(a.region, msg.Content, openID, chatID, chatType, msg.MessageID)
+		message, err := parsePostContent(a.region, msg.Content, openID, chatID, chatType, msg.MessageID, msg.Mentions, botOpenID)
 		if message != nil {
 			message.ThreadID = threadID
 		}
@@ -648,7 +700,7 @@ func (a *Adapter) postFeishuMessage(ctx context.Context, accessToken, url string
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := im.DecodeIMResponse(resp.Body, &result); err != nil {
 		return 0, "", fmt.Errorf("decode response: %w", err)
 	}
 	return result.Code, result.Msg, nil
@@ -715,17 +767,44 @@ func (a *Adapter) DownloadFile(ctx context.Context, msg *im.IncomingMessage) (io
 	// Use the original file name from the message, or extract from Content-Disposition
 	fileName := msg.FileName
 	if fileName == "" {
-		if cd := resp.Header.Get("Content-Disposition"); cd != "" {
-			if idx := strings.Index(cd, "filename="); idx >= 0 {
-				fileName = strings.Trim(cd[idx+len("filename="):], "\" ")
-			}
-		}
+		fileName = contentDispositionFilename(resp.Header.Get("Content-Disposition"))
 	}
 	if fileName == "" {
 		fileName = msg.FileKey
 	}
 
 	return resp.Body, fileName, nil
+}
+
+// contentDispositionFilename extracts a filename using the standard parser so
+// quoted parameters and RFC 5987 filename* are decoded correctly. A fallback
+// keeps accepting malformed headers emitted by some proxies.
+func contentDispositionFilename(cd string) string {
+	if cd == "" {
+		return ""
+	}
+	if _, params, err := mime.ParseMediaType(cd); err == nil {
+		if name := params["filename"]; name != "" {
+			return name
+		}
+	}
+	idx := strings.Index(cd, "filename=")
+	if idx < 0 {
+		return ""
+	}
+	value := strings.TrimSpace(cd[idx+len("filename="):])
+	if value == "" {
+		return ""
+	}
+	if value[0] == '"' {
+		if end := strings.IndexByte(value[1:], '"'); end >= 0 {
+			return value[1 : end+1]
+		}
+	}
+	if semi := strings.IndexByte(value, ';'); semi >= 0 {
+		value = value[:semi]
+	}
+	return strings.Trim(strings.TrimSpace(value), "\"")
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -800,7 +879,7 @@ func buildStreamingCardJSON(region Region) string {
 		},
 		"header": map[string]interface{}{
 			"template": "blue",
-			"title":    map[string]string{"tag": "plain_text", "content": "WeKnora"},
+			"title":    map[string]string{"tag": "plain_text", "content": "Gamelib"},
 		},
 		"body": map[string]interface{}{
 			"elements": []map[string]interface{}{
@@ -956,7 +1035,7 @@ func (a *Adapter) cardkitCreate(ctx context.Context, accessToken, cardJSON strin
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := im.ReadIMResponse(resp.Body)
 	if err != nil {
 		return "", fmt.Errorf("read response: %w", err)
 	}
@@ -1038,7 +1117,7 @@ func (a *Adapter) cardkitUpdateElement(ctx context.Context, accessToken, cardID,
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := im.DecodeIMResponse(resp.Body, &result); err != nil {
 		return fmt.Errorf("decode: %w", err)
 	}
 	if result.Code != 0 {
@@ -1052,7 +1131,7 @@ func (a *Adapter) cardkitUpdateElement(ctx context.Context, accessToken, cardID,
 // Feishu card markdown images use the syntax ![hover_text](image_key) where the
 // value inside the parentheses MUST be an image_key obtained from the Feishu
 // "upload image" API. External HTTP/COS URLs are rejected with
-// code=200570 "card contains invalid image keys". WeKnora's content pipeline
+// code=200570 "card contains invalid image keys". Gamelib's content pipeline
 // rewrites provider:// storage URLs to signed HTTP URLs, so by the time content
 // reaches the card we must download each referenced image and re-upload it to
 // Feishu to obtain a usable image_key.
@@ -1229,7 +1308,7 @@ func (a *Adapter) uploadImageFromURL(ctx context.Context, accessToken, rawURL st
 			ImageKey string `json:"image_key"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := im.DecodeIMResponse(resp.Body, &result); err != nil {
 		return "", fmt.Errorf("decode upload response: %w", err)
 	}
 	if result.Code != 0 {
@@ -1276,7 +1355,7 @@ func (a *Adapter) cardkitSetStreaming(
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := im.DecodeIMResponse(resp.Body, &result); err != nil {
 		return fmt.Errorf("decode: %w", err)
 	}
 	if result.Code != 0 {
@@ -1320,7 +1399,7 @@ func (a *Adapter) getTenantAccessToken(ctx context.Context) (string, error) {
 		TenantAccessToken string `json:"tenant_access_token"`
 		Expire            int    `json:"expire"` // seconds
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := im.DecodeIMResponse(resp.Body, &result); err != nil {
 		return "", fmt.Errorf("decode response: %w", err)
 	}
 	if result.Code != 0 {
@@ -1357,8 +1436,13 @@ func (a *Adapter) decrypt(encrypted string) ([]byte, error) {
 		return nil, fmt.Errorf("new cipher: %w", err)
 	}
 
-	if len(ciphertext) < aes.BlockSize {
-		return nil, fmt.Errorf("ciphertext too short")
+	// CBC decrypts block by block and panics on a partial block, so the length
+	// must be checked here: this runs on the webhook body before the
+	// verification token is compared.
+	if len(ciphertext) < aes.BlockSize || len(ciphertext)%aes.BlockSize != 0 {
+		return nil, fmt.Errorf(
+			"ciphertext length %d is not a positive multiple of the %d-byte AES block", len(ciphertext), aes.BlockSize,
+		)
 	}
 
 	iv := ciphertext[:aes.BlockSize]

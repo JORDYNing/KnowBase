@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 type provisioningUserRepo struct {
@@ -44,7 +44,7 @@ func (s *provisioningTenantService) CreateTenant(context.Context, *types.Tenant)
 }
 
 func (s *provisioningTenantService) GetTenantByID(_ context.Context, id uint64) (*types.Tenant, error) {
-	return &types.Tenant{ID: id}, nil
+	return &types.Tenant{ID: id, Status: "active"}, nil
 }
 
 type provisioningMemberService struct {
@@ -57,6 +57,7 @@ func (s *provisioningMemberService) ListByUser(context.Context, string) ([]*type
 }
 
 func TestUserServiceRegisterTenantlessSkipsTenantCreation(t *testing.T) {
+	t.Setenv("GAMELIB_BOOTSTRAP_SYSTEM_ADMIN_EMAIL", "alice@example.com")
 	repo := &provisioningUserRepo{}
 	tenantSvc := &provisioningTenantService{}
 	svc := &userService{userRepo: repo, tenantService: tenantSvc}
@@ -69,6 +70,9 @@ func TestUserServiceRegisterTenantlessSkipsTenantCreation(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("Register: %v", err)
+	}
+	if user.IsSystemAdmin || (repo.created != nil && repo.created.IsSystemAdmin) {
+		t.Fatal("registration must not grant administrative privileges from a supplied email")
 	}
 	if tenantSvc.createCalls != 0 {
 		t.Fatalf("tenant create calls = %d, want 0", tenantSvc.createCalls)

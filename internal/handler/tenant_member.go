@@ -9,13 +9,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/application/service"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	apprepo "github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // TenantMemberHandler exposes /tenants/:id/members CRUD. The route layer
@@ -314,7 +314,7 @@ func addMemberAndRespond(
 // @Param        id       path  string                  true  "空间 ID"
 // @Param        user_id  path  string                  true  "用户 ID"
 // @Param        request  body  updateMemberRoleRequest true  "目标角色"
-// @Success      200  {object}  map[string]interface{}
+// @Success      200  {object}  handler.SuccessResponse
 // @Security     Bearer
 // @Router       /tenants/{id}/members/{user_id} [put]
 func (h *TenantMemberHandler) UpdateMemberRole(c *gin.Context) {
@@ -367,7 +367,7 @@ func (h *TenantMemberHandler) UpdateMemberRole(c *gin.Context) {
 // @Produce      json
 // @Param        id       path  string  true  "空间 ID"
 // @Param        user_id  path  string  true  "用户 ID"
-// @Success      200  {object}  map[string]interface{}
+// @Success      200  {object}  handler.SuccessResponse
 // @Security     Bearer
 // @Router       /tenants/{id}/members/{user_id} [delete]
 func (h *TenantMemberHandler) RemoveMember(c *gin.Context) {
@@ -409,7 +409,7 @@ func (h *TenantMemberHandler) RemoveMember(c *gin.Context) {
 // @Tags         空间成员
 // @Produce      json
 // @Param        id  path  string  true  "空间 ID"
-// @Success      200  {object}  map[string]interface{}
+// @Success      200  {object}  handler.SuccessResponse
 // @Security     Bearer
 // @Router       /tenants/{id}/leave [post]
 func (h *TenantMemberHandler) LeaveTenant(c *gin.Context) {

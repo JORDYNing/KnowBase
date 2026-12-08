@@ -9,14 +9,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/config"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	apprepo "github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // TenantInvitationHandler exposes the tenant-scoped CRUD on the
@@ -259,7 +259,7 @@ func (h *TenantInvitationHandler) ListTenantInvitations(c *gin.Context) {
 // @Produce      json
 // @Param        id       path  string                   true  "空间 ID"
 // @Param        request  body  createInvitationRequest  true  "邀请请求"
-// @Success      201  {object}  map[string]interface{}
+// @Success      201  {object}  handler.DataResponse{data=types.TenantInvitationResponse}
 // @Security     Bearer
 // @Router       /tenants/{id}/invitations [post]
 func (h *TenantInvitationHandler) CreateInvitation(c *gin.Context) {
@@ -301,7 +301,7 @@ func (h *TenantInvitationHandler) CreateInvitation(c *gin.Context) {
 	// Auto-accept switch (tenant.auto_accept_invitation): skip the pending
 	// invitation and add the already-registered invitee as a member.
 	if h.systemSettingSvc != nil &&
-		h.systemSettingSvc.GetBool(ctx, "tenant.auto_accept_invitation", "WEKNORA_TENANT_AUTO_ACCEPT_INVITATION", false) {
+		h.systemSettingSvc.GetBool(ctx, "tenant.auto_accept_invitation", "GAMELIB_TENANT_AUTO_ACCEPT_INVITATION", false) {
 		if h.memberService == nil {
 			logger.Errorf(ctx, "auto_accept_invitation enabled but memberService is nil; tenant=%d", tenantID)
 			c.Error(apperrors.NewInternalServerError("failed to add member"))
@@ -390,7 +390,7 @@ func (h *TenantInvitationHandler) autoAcceptInvitationAndRespond(
 // @Produce      json
 // @Param        id      path  string  true  "空间 ID"
 // @Param        inv_id  path  string  true  "邀请 ID"
-// @Success      200  {object}  map[string]interface{}
+// @Success      200  {object}  handler.SuccessResponse
 // @Security     Bearer
 // @Router       /tenants/{id}/invitations/{inv_id} [delete]
 func (h *TenantInvitationHandler) RevokeInvitation(c *gin.Context) {
@@ -667,7 +667,7 @@ func (h *TenantInvitationHandler) AcceptMyInvitationByToken(c *gin.Context) {
 // @Tags         我的邀请
 // @Produce      json
 // @Param        inv_id  path  string  true  "邀请 ID"
-// @Success      200  {object}  map[string]interface{}
+// @Success      200  {object}  handler.SuccessResponse
 // @Security     Bearer
 // @Router       /me/invitations/{inv_id}/decline [post]
 func (h *TenantInvitationHandler) DeclineMyInvitation(c *gin.Context) {

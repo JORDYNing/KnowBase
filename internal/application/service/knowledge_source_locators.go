@@ -7,11 +7,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models/asr"
-	"github.com/Tencent/WeKnora/internal/sourceloc"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/infrastructure/docparser"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models/asr"
+	"github.com/JORDYNing/KnowBase/internal/sourceloc"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // attachStructureBlocks gives a parse result source blocks when the parser
@@ -115,6 +115,11 @@ func buildSourceIndex(
 	type placed struct{ image, at int }
 	var found []placed
 	for i := range images {
+		// A parser's explicit image position is stronger evidence than nearby
+		// text, which can belong to a different page in sparse drawing sets.
+		if len(images[i].SourceLocators) > 0 {
+			continue
+		}
 		if images[i].ServingURL == "" {
 			continue
 		}

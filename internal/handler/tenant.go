@@ -12,30 +12,33 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/handler/dto"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/handler/dto"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // TenantHandler implements HTTP request handlers for tenant management
 // Provides functionality for creating, retrieving, updating, and deleting tenants
 // through the REST API endpoints
 type TenantHandler struct {
-	service       interfaces.TenantService
-	apiKeyService interfaces.TenantAPIKeyService
-	userService   interfaces.UserService
-	memberService interfaces.TenantMemberService
-	kbService     interfaces.KnowledgeBaseService
-	config        *config.Config
+	service        interfaces.TenantService
+	apiKeyService  interfaces.TenantAPIKeyService
+	userService    interfaces.UserService
+	memberService  interfaces.TenantMemberService
+	kbService      interfaces.KnowledgeBaseService
+	messageService interfaces.MessageService
+	config         *config.Config
 	// systemSettingSvc resolves runtime tenant policies and limits.
 	// Reading goes DB > ENV >
 	// in-code default, so a SystemAdmin's UI override applies on the
 	// very next CreateTenant call.
 	systemSettingSvc interfaces.SystemSettingService
+	// modelService validates the models chosen as workspace defaults.
+	modelService interfaces.ModelService
 }
 
 // NewTenantHandler creates a new tenant handler instance with the provided service
@@ -61,8 +64,10 @@ func NewTenantHandler(
 	userService interfaces.UserService,
 	memberService interfaces.TenantMemberService,
 	kbService interfaces.KnowledgeBaseService,
+	messageService interfaces.MessageService,
 	config *config.Config,
 	systemSettingSvc interfaces.SystemSettingService,
+	modelService interfaces.ModelService,
 ) *TenantHandler {
 	return &TenantHandler{
 		service:          service,
@@ -70,24 +75,11 @@ func NewTenantHandler(
 		userService:      userService,
 		memberService:    memberService,
 		kbService:        kbService,
+		messageService:   messageService,
 		config:           config,
 		systemSettingSvc: systemSettingSvc,
+		modelService:     modelService,
 	}
-}
-
-// createTenantRequest is the JSON body for POST /tenants. Only fields a
-// regular authenticated user is allowed to set are accepted; everything
-// else (api_key, status, storage_quota, retriever_engines, etc.) is
-// generated server-side by TenantService.CreateTenant so a normal user
-// can't bypass quotas or self-suspend a workspace at create time.
-//
-// Cross-tenant superusers historically posted the full Tenant struct to
-// this endpoint. We keep that path working by binding into the same
-// types.Tenant when CanAccessAllTenants is true (see CreateTenant
-// below), but the recommended shape going forward is name+description.
-type createTenantRequest struct {
-	Name        string `json:"name" binding:"required,min=1,max=128"`
-	Description string `json:"description" binding:"max=512"`
 }
 
 // updateTenantRequest is the JSON body for PUT /tenants/:id. Only the
@@ -100,8 +92,10 @@ type createTenantRequest struct {
 // Pointers so we can distinguish "not sent" from "explicit empty
 // string"; when nil we leave the existing column untouched.
 type updateTenantRequest struct {
-	Name        *string `json:"name"        binding:"omitempty,min=1,max=128"`
-	Description *string `json:"description" binding:"omitempty,max=512"`
+	// New workspace name; cannot be blank, at most 128 characters.
+	Name *string `json:"name" binding:"omitempty,min=1,max=128" extensions:"x-agent"`
+	// New description, at most 512 characters; empty clears it. Omission preserves it.
+	Description *string `json:"description" binding:"omitempty,max=512" extensions:"x-agent"`
 }
 
 type apiPrincipalConfigRequest struct {
@@ -183,42 +177,16 @@ const (
 	apiPrincipalSecretRedacted = "***"
 )
 
-// defaultMaxOwnedTenantsPerUser is the cap applied when
-// config.Tenant.MaxOwnedPerUser is left at zero. Picked to comfortably
-// cover legitimate "personal + a couple of side-projects" use while
-// blunting drive-by abuse against POST /tenants (see CreateTenant).
-const defaultMaxOwnedTenantsPerUser = 10
-
-// resolveMaxOwnedTenantsPerUser returns the current cap, walking the
-// 3-tier resolver: system_settings DB row > WEKNORA_TENANT_MAX_OWNED_PER_USER
-// env > config.Tenant.MaxOwnedPerUser (yaml) > defaultMaxOwnedTenantsPerUser.
-// We pre-compute the cfg-derived fallback so the SystemSettingService
-// receives a single int64 default — its 3-tier resolver layers DB and
-// env on top of that.
-func (h *TenantHandler) resolveMaxOwnedTenantsPerUser(ctx context.Context) int {
-	fallback := int64(defaultMaxOwnedTenantsPerUser)
-	if h.config != nil && h.config.Tenant != nil && h.config.Tenant.MaxOwnedPerUser != 0 {
-		fallback = int64(h.config.Tenant.MaxOwnedPerUser)
-	}
-	return int(h.systemSettingSvc.GetInt(
-		ctx,
-		"tenant.max_owned_per_user",
-		"WEKNORA_TENANT_MAX_OWNED_PER_USER",
-		fallback,
-	))
-}
-
 // CreateTenant godoc
 // @Summary      创建空间
-// @Description  创建新的空间。任意已登录用户均可调用以建立自己的新工作区，
-// @Description  调用方会被自动设为该空间的 Owner。跨空间超管仍可像以前一样
-// @Description  通过本接口创建任意空间。
-// @Description  当 tenant.auto_create_api_key（或 WEKNORA_TENANT_AUTO_CREATE_API_KEY）
+// @Description  仅平台超管（CanAccessAllTenants）或具备 system_tenants_manage 的平台 API Key 可创建空间。
+// @Description  人员调用方会被设为新空间 Owner；普通空间成员不可创建空间。
+// @Description  当 tenant.auto_create_api_key（或 GAMELIB_TENANT_AUTO_CREATE_API_KEY）
 // @Description  开启时，会自动创建一个 full_access API Key，并在响应体的 data.api_key 字段返回其明文 token。
 // @Tags         空间管理
 // @Accept       json
 // @Produce      json
-// @Param        request  body      handler.createTenantRequest  true  "空间信息"
+// @Param        request  body      types.Tenant  true  "平台管理的空间信息"
 // @Success      201      {object}  map[string]interface{}  "创建的空间（可选含 api_key）"
 // @Failure      400      {object}  errors.AppError         "请求参数错误"
 // @Security     Bearer
@@ -240,107 +208,22 @@ func (h *TenantHandler) CreateTenant(c *gin.Context) {
 	apiKeyScope, hasAPIKeyScope := types.TenantAPIKeyScopeFromContext(ctx)
 	platformCaller := hasAPIKeyScope && apiKeyScope.IsPlatform()
 	catalogManager := caller.CanAccessAllTenants || platformCaller
-
-	// Deployment-level policy: ordinary users may be restricted to joining
-	// existing workspaces by invitation. This check is authoritative; the
-	// frontend capability only improves UX and cannot bypass it. Cross-tenant
-	// superusers retain the catalog-management create path.
-	if !catalogManager &&
-		!resolveTenantSelfServiceCreationEnabled(ctx, h.config, h.systemSettingSvc) {
-		logger.Warnf(ctx, "Self-service tenant creation denied by policy for user %s", caller.ID)
+	// Ordinary accounts collaborate in the existing team workspace. Keep
+	// the explicit platform catalog-management capability for administrators.
+	if !catalogManager {
 		c.Error(errors.NewTenantCreationDisabledError())
 		return
 	}
 
+	// Platform management retains the full payload used by existing tooling.
 	var tenantData types.Tenant
-
-	if catalogManager {
-		// Backward-compatible path for cross-tenant superusers: accept
-		// the full Tenant payload (status, storage_quota, retriever
-		// engines, configs...) so existing tooling keeps working.
-		if err := c.ShouldBindJSON(&tenantData); err != nil {
-			logger.Error(ctx, "Failed to parse request parameters", err)
-			appErr := errors.NewValidationError("Invalid request parameters").WithDetails(err.Error())
-			c.Error(appErr)
-			return
-		}
-		// Reset client-supplied primary key so we don't accidentally
-		// insert with a chosen ID that collides with a future
-		// auto-increment value. Tenant IDs must always be DB-generated.
-		tenantData.ID = 0
-	} else {
-		// Self-service path: a regular user can only set name and
-		// description. Everything else is server-generated by
-		// TenantService.CreateTenant (status="active", storage_quota
-		// default, retriever engines from RETRIEVE_DRIVER). API keys are
-		// created explicitly through the integration API-key list.
-		var req createTenantRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			logger.Error(ctx, "Failed to parse request parameters", err)
-			appErr := errors.NewValidationError("Invalid request parameters").WithDetails(err.Error())
-			c.Error(appErr)
-			return
-		}
-
-		// Per-user quota: cap how many tenants a regular user can spin
-		// up via self-service. Without this any authenticated client
-		// can flood `tenants` (and saturate validateStorageBucketUniqueness
-		// which scans the whole table). Superusers above are exempt
-		// because they're already trusted to manage the catalog.
-		if h.memberService != nil {
-			memberships, listErr := h.memberService.ListByUser(ctx, caller.ID)
-			if listErr != nil {
-				logger.Errorf(ctx, "Failed to count owned tenants for user %s: %v", caller.ID, listErr)
-				c.Error(errors.NewInternalServerError("Failed to validate workspace quota").WithDetails(listErr.Error()))
-				return
-			}
-			ownedCount := 0
-			for _, m := range memberships {
-				if m != nil && m.Role == types.TenantRoleOwner {
-					ownedCount++
-				}
-			}
-			cap := h.resolveMaxOwnedTenantsPerUser(ctx)
-			if cap > 0 && ownedCount >= cap {
-				logger.Warnf(ctx,
-					"User %s reached self-service tenant quota (%d/%d)",
-					caller.ID, ownedCount, cap,
-				)
-				c.Error(errors.NewTooManyRequestsError(
-					"reached self-service workspace quota; contact an administrator to raise the limit",
-				))
-				return
-			}
-		}
-
-		tenantData = types.Tenant{
-			Name:        strings.TrimSpace(req.Name),
-			Description: strings.TrimSpace(req.Description),
-		}
+	if err := c.ShouldBindJSON(&tenantData); err != nil {
+		logger.Error(ctx, "Failed to parse request parameters", err)
+		c.Error(errors.NewValidationError("Invalid request parameters").WithDetails(err.Error()))
+		return
 	}
-
-	// Apply the system-setting-driven default storage quota when the
-	// caller didn't specify one (always true for self-serve; sometimes
-	// true for the superuser branch when the JSON omits storage_quota).
-	// We resolve at create time on purpose — the on-disk row should
-	// carry an explicit value, so changing the setting later doesn't
-	// silently shrink/grow established tenants. Negative values are
-	// treated as "use default" so a misconfigured setting can't yield
-	// a negative quota that the storage-used checks would interpret as
-	// "unlimited" (StorageQuota <= 0 disables enforcement in
-	// knowledge_create.go).
-	if tenantData.StorageQuota <= 0 {
-		gb := h.systemSettingSvc.GetInt(
-			ctx,
-			"tenant.default_storage_quota_gb",
-			"WEKNORA_TENANT_DEFAULT_STORAGE_QUOTA_GB",
-			10,
-		)
-		if gb <= 0 {
-			gb = 10
-		}
-		tenantData.StorageQuota = gb * 1024 * 1024 * 1024
-	}
+	// Tenant IDs always come from the database sequence.
+	tenantData.ID = 0
 
 	logger.Infof(ctx, "Creating tenant, name: %s", secutils.SanitizeForLog(tenantData.Name))
 
@@ -360,8 +243,7 @@ func (h *TenantHandler) CreateTenant(c *gin.Context) {
 	// Bootstrap an Owner membership so the caller immediately has full
 	// control over the tenant they just created. We MUST roll the tenant
 	// back if this fails: without a membership row the new tenant is
-	// unreachable (middleware/auth.go's orphan-recovery only fires for a
-	// user's home tenant, never for a freshly-created side workspace),
+	// unreachable because authenticated access requires membership,
 	// yet still occupies storage_bucket / name uniqueness slots.
 	// Idempotent: EnsureOwner is a no-op when the row already exists,
 	// so cross-tenant superusers create-and-own through the same path.
@@ -380,53 +262,9 @@ func (h *TenantHandler) CreateTenant(c *gin.Context) {
 			return
 		}
 
-		// Quota TOCTOU guard. The earlier ownedCount check is racy:
-		// N concurrent CreateTenant calls all read ownedCount < cap,
-		// all proceed, all insert. Re-count AFTER the Owner membership
-		// is committed; if we landed over the cap, roll back this
-		// tenant + its membership so the bound holds in steady state.
-		// We only do this for non-superusers (the only path that has
-		// a cap) — superusers are exempt above.
-		if !caller.CanAccessAllTenants {
-			memberships, listErr := h.memberService.ListByUser(ctx, caller.ID)
-			if listErr != nil {
-				logger.Errorf(ctx, "Post-create quota recount failed for user %s tenant %d: %v",
-					caller.ID, createdTenant.ID, listErr)
-			} else {
-				ownedNow := 0
-				for _, m := range memberships {
-					if m != nil && m.Role == types.TenantRoleOwner {
-						ownedNow++
-					}
-				}
-				cap := h.resolveMaxOwnedTenantsPerUser(ctx)
-				if cap > 0 && ownedNow > cap {
-					logger.Warnf(ctx,
-						"User %s exceeded tenant quota after concurrent create (%d/%d), rolling back tenant %d",
-						caller.ID, ownedNow, cap, createdTenant.ID,
-					)
-					if rmErr := h.memberService.RemoveMember(ctx, caller.ID, createdTenant.ID); rmErr != nil {
-						logger.Errorf(ctx,
-							"Rollback RemoveMember failed for user %s tenant %d: %v",
-							caller.ID, createdTenant.ID, rmErr,
-						)
-					}
-					if delErr := h.service.DeleteTenant(ctx, createdTenant.ID); delErr != nil {
-						logger.Errorf(ctx,
-							"Rollback DeleteTenant failed for over-quota tenant %d: %v",
-							createdTenant.ID, delErr,
-						)
-					}
-					c.Error(errors.NewTooManyRequestsError(
-						"reached self-service workspace quota; contact an administrator to raise the limit",
-					))
-					return
-				}
-			}
-		}
 	}
 
-	// When a tenantless user creates their first workspace, make it their
+	// When a tenantless platform administrator creates a workspace, make it their
 	// default login tenant. Roll the just-created resources back if this
 	// finalisation fails so the user is not left with an unreachable tenant.
 	if caller.TenantID == 0 && !platformCaller {
@@ -458,7 +296,7 @@ func (h *TenantHandler) CreateTenant(c *gin.Context) {
 
 	// Optional legacy compatibility: mint a full-access API key on tenant
 	// creation and return its plaintext token, gated by the
-	// tenant.auto_create_api_key setting (env WEKNORA_TENANT_AUTO_CREATE_API_KEY).
+	// tenant.auto_create_api_key setting (env GAMELIB_TENANT_AUTO_CREATE_API_KEY).
 	// Default off — modern deployments create keys explicitly via
 	// tenant_api_keys. Failing to create the convenience key must NOT fail
 	// the whole tenant creation (the tenant is fully usable without a key);
@@ -512,7 +350,7 @@ func tenantWithAPIKey(tenant *types.Tenant, token string) (map[string]any, error
 
 // autoCreateTenantAPIKey resolves whether tenant creation should also mint a
 // full-access API key (legacy compatibility). 3-tier resolver:
-// system_settings DB row > WEKNORA_TENANT_AUTO_CREATE_API_KEY env > false.
+// system_settings DB row > GAMELIB_TENANT_AUTO_CREATE_API_KEY env > false.
 func (h *TenantHandler) autoCreateTenantAPIKey(ctx context.Context) bool {
 	if h.systemSettingSvc == nil {
 		return false
@@ -520,7 +358,7 @@ func (h *TenantHandler) autoCreateTenantAPIKey(ctx context.Context) bool {
 	return h.systemSettingSvc.GetBool(
 		ctx,
 		"tenant.auto_create_api_key",
-		"WEKNORA_TENANT_AUTO_CREATE_API_KEY",
+		"GAMELIB_TENANT_AUTO_CREATE_API_KEY",
 		false,
 	)
 }
@@ -532,7 +370,7 @@ func (h *TenantHandler) autoCreateTenantAPIKey(ctx context.Context) bool {
 // @Accept       json
 // @Produce      json
 // @Param        id   path      int  true  "空间ID"
-// @Success      200  {object}  map[string]interface{}  "空间详情"
+// @Success      200  {object}  handler.DataResponse{data=dto.TenantResponse}  "空间详情"
 // @Failure      400  {object}  errors.AppError         "请求参数错误"
 // @Failure      404  {object}  errors.AppError         "空间不存在"
 // @Security     Bearer
@@ -573,8 +411,8 @@ func (h *TenantHandler) GetTenant(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        id       path      int           true  "空间ID"
-// @Param        request  body      types.Tenant  true  "空间信息"
-// @Success      200      {object}  map[string]interface{}  "更新后的空间"
+// @Param        request  body      updateTenantRequest  true  "空间名称或描述"
+// @Success      200      {object}  handler.DataResponse{data=dto.TenantResponse}  "更新后的空间"
 // @Failure      400      {object}  errors.AppError         "请求参数错误"
 // @Security     Bearer
 // @Router       /tenants/{id} [put]
@@ -604,18 +442,8 @@ func (h *TenantHandler) UpdateTenant(c *gin.Context) {
 		c.Error(errors.NewValidationError("Invalid request data").WithDetails(err.Error()))
 		return
 	}
-
-	// Load the persisted tenant so any column the request omits keeps
-	// its current value through the GORM `Updates(struct)` zero-skip
-	// behaviour (we always pass back the full struct).
-	existing, err := h.service.GetTenantByID(ctx, id)
-	if err != nil {
-		if appErr, ok := errors.IsAppError(err); ok {
-			c.Error(appErr)
-		} else {
-			logger.ErrorWithFields(ctx, err, nil)
-			c.Error(errors.NewInternalServerError("Failed to load workspace").WithDetails(err.Error()))
-		}
+	if req.Name == nil && req.Description == nil {
+		_ = c.Error(errors.NewValidationError("name or description is required"))
 		return
 	}
 
@@ -625,15 +453,14 @@ func (h *TenantHandler) UpdateTenant(c *gin.Context) {
 			c.Error(errors.NewValidationError("name cannot be blank"))
 			return
 		}
-		existing.Name = trimmed
+		req.Name = &trimmed
 	}
 	if req.Description != nil {
-		existing.Description = strings.TrimSpace(*req.Description)
+		trimmed := strings.TrimSpace(*req.Description)
+		req.Description = &trimmed
 	}
 
-	logger.Infof(ctx, "Updating tenant, ID: %d, Name: %s", id, secutils.SanitizeForLog(existing.Name))
-
-	updatedTenant, err := h.service.UpdateTenant(ctx, existing)
+	updatedTenant, err := h.service.UpdateTenantProfile(ctx, id, req.Name, req.Description)
 	if err != nil {
 		if appErr, ok := errors.IsAppError(err); ok {
 			logger.Error(ctx, "Failed to update workspace: application error", appErr)
@@ -890,7 +717,7 @@ func apiPrincipalConfigForResponse(cfg *types.APIPrincipalConfig) apiPrincipalCo
 // @Accept       json
 // @Produce      json
 // @Param        id   path      int  true  "空间ID"
-// @Success      200  {object}  map[string]interface{}  "API principal 配置"
+// @Success      200  {object}  handler.DataResponse{data=handler.apiPrincipalConfigResponse}  "API principal 配置"
 // @Failure      400  {object}  errors.AppError         "请求参数错误"
 // @Failure      403  {object}  errors.AppError         "权限不足"
 // @Security     Bearer
@@ -925,7 +752,7 @@ func (h *TenantHandler) GetAPIPrincipalConfig(c *gin.Context) {
 // @Produce      json
 // @Param        id       path      int                           true  "空间ID"
 // @Param        request  body      handler.apiPrincipalConfigRequest  true  "API principal 配置"
-// @Success      200      {object}  map[string]interface{}        "更新后的配置"
+// @Success      200      {object}  handler.DataResponse{data=handler.apiPrincipalConfigResponse}        "更新后的配置"
 // @Failure      400      {object}  errors.AppError               "请求参数错误"
 // @Failure      403      {object}  errors.AppError               "权限不足"
 // @Security     Bearer
@@ -1013,7 +840,7 @@ func (h *TenantHandler) UpdateAPIPrincipalConfig(c *gin.Context) {
 // @Produce      json
 // @Param        id       path      int                                  true  "空间ID"
 // @Param        request  body      handler.apiPrincipalTestTokenRequest true  "测试 Token 参数"
-// @Success      200      {object}  map[string]interface{}               "短期 JWT"
+// @Success 200 {object} handler.DataResponse{data=handler.apiPrincipalTestTokenResponse}               "短期 JWT"
 // @Failure      400      {object}  errors.AppError                      "请求参数错误"
 // @Failure      403      {object}  errors.AppError                      "权限不足"
 // @Security     Bearer
@@ -1073,7 +900,7 @@ func (h *TenantHandler) CreateAPIPrincipalTestToken(c *gin.Context) {
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub":       externalUserID,
 		"tenant_id": strconv.FormatUint(id, 10),
-		"aud":       "weknora",
+		"aud":       "gamelib",
 		"iat":       now.Unix(),
 		"exp":       expiresAt.Unix(),
 	}).SignedString([]byte(secret))
@@ -1116,7 +943,7 @@ func validateAPIPrincipalExternalUserID(id string) error {
 // @Accept       json
 // @Produce      json
 // @Param        id   path      int  true  "空间ID"
-// @Success      200  {object}  map[string]interface{}  "删除成功"
+// @Success      200  {object}  handler.MessageResponse  "删除成功"
 // @Failure      400  {object}  errors.AppError         "请求参数错误"
 // @Security     Bearer
 // @Router       /tenants/{id} [delete]
@@ -1158,7 +985,7 @@ func (h *TenantHandler) DeleteTenant(c *gin.Context) {
 // @Tags         空间管理
 // @Accept       json
 // @Produce      json
-// @Success      200  {object}  map[string]interface{}  "空间列表"
+// @Success      200  {object}  handler.DataResponse{data=handler.TenantListData}  "空间列表"
 // @Failure      500  {object}  errors.AppError         "服务器错误"
 // @Security     Bearer
 // @Router       /tenants [get]
@@ -1185,7 +1012,7 @@ func (h *TenantHandler) ListTenants(c *gin.Context) {
 // @Tags         空间管理
 // @Accept       json
 // @Produce      json
-// @Success      200  {object}  map[string]interface{}  "所有空间列表"
+// @Success      200  {object}  handler.DataResponse{data=handler.TenantListData}  "所有空间列表"
 // @Failure      403  {object}  errors.AppError         "权限不足"
 // @Security     Bearer
 // @Router       /tenants/all [get]
@@ -1225,8 +1052,8 @@ func (h *TenantHandler) ListAllTenants(c *gin.Context) {
 // @Param        keyword    query     string  false  "搜索关键词"
 // @Param        tenant_id  query     int     false  "空间ID筛选"
 // @Param        page       query     int     false  "页码"  default(1)
-// @Param        page_size  query     int     false  "每页数量"  default(20)
-// @Success      200        {object}  map[string]interface{}  "搜索结果"
+// @Param        page_size  query     int     false  "每页数量"  default(20)  minimum(1)  maximum(100)
+// @Success      200        {object}  handler.DataResponse{data=handler.TenantSearchData}  "搜索结果"
 // @Failure      403        {object}  errors.AppError         "权限不足"
 // @Security     Bearer
 // @Security     ApiKeyAuth
@@ -1291,7 +1118,9 @@ func (h *TenantHandler) SearchTenants(c *gin.Context) {
 
 // GetTenantKV godoc
 // @Summary      获取空间KV配置
-// @Description  获取空间级别的KV配置（支持web-search-config、prompt-templates、parser-engine-config、storage-engine-config、chat-history-config、retrieval-config）
+// @Description  获取空间级别的KV配置。支持 web-search-config、prompt-templates、parser-engine-config、
+// @Description  storage-engine-config、chat-history-config、retrieval-config、memory-config、
+// @Description  assistant-config、default-settings。
 // @Tags         空间管理
 // @Accept       json
 // @Produce      json
@@ -1306,7 +1135,7 @@ func (h *TenantHandler) GetTenantKV(c *gin.Context) {
 	key := secutils.SanitizeForLog(c.Param("key"))
 
 	switch key {
-	case "web-search-config", "parser-engine-config", "storage-engine-config":
+	case "web-search-config", "parser-engine-config", "storage-engine-config", "youtube-transcript-config":
 		if !dto.CanViewIntegrationSecrets(ctx) {
 			c.Error(errors.NewForbiddenError("integration configuration requires admin access"))
 			return
@@ -1314,6 +1143,9 @@ func (h *TenantHandler) GetTenantKV(c *gin.Context) {
 	}
 
 	switch key {
+	case "youtube-transcript-config":
+		h.getYouTubeTranscriptConfig(c)
+		return
 	case "web-search-config":
 		h.GetTenantWebSearchConfig(c)
 		return
@@ -1335,6 +1167,12 @@ func (h *TenantHandler) GetTenantKV(c *gin.Context) {
 	case "memory-config":
 		h.GetTenantMemoryConfig(c)
 		return
+	case "assistant-config":
+		h.GetTenantAssistantConfig(c)
+		return
+	case "default-settings":
+		h.GetTenantDefaultSettings(c)
+		return
 	default:
 		logger.Info(ctx, "KV key not supported", "key", key)
 		c.Error(errors.NewBadRequestError("unsupported key"))
@@ -1344,7 +1182,8 @@ func (h *TenantHandler) GetTenantKV(c *gin.Context) {
 
 // UpdateTenantKV godoc
 // @Summary      更新空间KV配置
-// @Description  更新空间级别的KV配置（支持web-search-config、parser-engine-config、storage-engine-config、chat-history-config、retrieval-config）
+// @Description  更新空间级别的KV配置。支持 web-search-config、parser-engine-config、storage-engine-config、
+// @Description  chat-history-config、retrieval-config、memory-config、assistant-config、default-settings。
 // @Tags         空间管理
 // @Accept       json
 // @Produce      json
@@ -1360,7 +1199,7 @@ func (h *TenantHandler) UpdateTenantKV(c *gin.Context) {
 	key := secutils.SanitizeForLog(c.Param("key"))
 
 	switch key {
-	case "web-search-config", "parser-engine-config", "storage-engine-config":
+	case "web-search-config", "parser-engine-config", "storage-engine-config", "youtube-transcript-config":
 		if !dto.CanViewIntegrationSecrets(ctx) {
 			c.Error(errors.NewForbiddenError("integration configuration requires admin access"))
 			return
@@ -1368,6 +1207,9 @@ func (h *TenantHandler) UpdateTenantKV(c *gin.Context) {
 	}
 
 	switch key {
+	case "youtube-transcript-config":
+		h.updateYouTubeTranscriptConfig(c)
+		return
 	case "web-search-config":
 		h.updateTenantWebSearchConfigInternal(c)
 		return
@@ -1385,6 +1227,12 @@ func (h *TenantHandler) UpdateTenantKV(c *gin.Context) {
 		return
 	case "memory-config":
 		h.updateTenantMemoryConfigInternal(c)
+		return
+	case "assistant-config":
+		h.updateTenantAssistantConfigInternal(c)
+		return
+	case "default-settings":
+		h.updateTenantDefaultSettingsInternal(c)
 		return
 	default:
 		logger.Info(ctx, "KV key not supported", "key", key)
@@ -1445,7 +1293,7 @@ func (h *TenantHandler) updateTenantWebSearchConfigInternal(c *gin.Context) {
 // @Tags         空间管理
 // @Accept       json
 // @Produce      json
-// @Success      200  {object}  map[string]interface{}  "网络搜索配置"
+// @Success      200  {object}  handler.DataResponse{data=types.WebSearchConfig}  "网络搜索配置"
 // @Failure      400  {object}  errors.AppError         "请求参数错误"
 // @Security     Bearer
 // @Security     ApiKeyAuth
@@ -1597,7 +1445,7 @@ func (h *TenantHandler) updateTenantStorageEngineConfigInternal(c *gin.Context) 
 // @Tags         空间管理
 // @Accept       json
 // @Produce      json
-// @Success      200  {object}  map[string]interface{}  "提示词模板配置"
+// @Success      200  {object}  handler.DataResponse{data=config.PromptTemplatesConfig}  "提示词模板配置"
 // @Failure      400  {object}  errors.AppError         "请求参数错误"
 // @Security     Bearer
 // @Security     ApiKeyAuth
@@ -1665,54 +1513,7 @@ func (h *TenantHandler) updateTenantChatHistoryConfigInternal(c *gin.Context) {
 		return
 	}
 
-	tenant, _ := types.TenantInfoFromContext(ctx)
-	if tenant == nil {
-		logger.Error(ctx, "Workspace is empty")
-		c.Error(errors.NewBadRequestError("Workspace is empty"))
-		return
-	}
-
-	existing := tenant.ChatHistoryConfig
-
-	// Build the new config, preserving the internally-managed knowledge_base_id
-	cfg := &types.ChatHistoryConfig{
-		Enabled:          req.Enabled,
-		EmbeddingModelID: req.EmbeddingModelID,
-		KnowledgeBaseID:  "", // will be set below
-	}
-
-	// Carry over existing KB ID if the embedding model hasn't changed
-	if existing != nil && existing.KnowledgeBaseID != "" {
-		if existing.EmbeddingModelID == req.EmbeddingModelID {
-			cfg.KnowledgeBaseID = existing.KnowledgeBaseID
-		} else {
-			// Embedding model changed — the old KB is incompatible.
-			// We'll create a new one below. The old KB remains but is orphaned (can be cleaned up later).
-			logger.Infof(ctx, "Embedding model changed from %s to %s, will create new chat history KB", existing.EmbeddingModelID, req.EmbeddingModelID)
-		}
-	}
-
-	// Auto-create hidden KB if enabled + model set + no KB yet
-	if cfg.Enabled && cfg.EmbeddingModelID != "" && cfg.KnowledgeBaseID == "" {
-		kb := &types.KnowledgeBase{
-			Name:             "__chat_history__",
-			Type:             types.KnowledgeBaseTypeDocument,
-			IsTemporary:      true,
-			Description:      "Auto-managed knowledge base for chat history message indexing",
-			EmbeddingModelID: cfg.EmbeddingModelID,
-		}
-		createdKB, err := h.kbService.CreateKnowledgeBase(ctx, kb)
-		if err != nil {
-			logger.ErrorWithFields(ctx, err, nil)
-			c.Error(errors.NewInternalServerError("Failed to create chat history knowledge base").WithDetails(err.Error()))
-			return
-		}
-		cfg.KnowledgeBaseID = createdKB.ID
-		logger.Infof(ctx, "Auto-created chat history KB: id=%s, embedding_model=%s", createdKB.ID, cfg.EmbeddingModelID)
-	}
-
-	tenant.ChatHistoryConfig = cfg
-	updatedTenant, err := h.service.UpdateTenant(ctx, tenant)
+	cfg, err := h.messageService.UpdateChatHistoryConfig(ctx, &req)
 	if err != nil {
 		if appErr, ok := errors.IsAppError(err); ok {
 			c.Error(appErr)
@@ -1724,7 +1525,7 @@ func (h *TenantHandler) updateTenantChatHistoryConfigInternal(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    updatedTenant.ChatHistoryConfig,
+		"data":    cfg,
 		"message": "Chat history configuration updated successfully",
 	})
 }
@@ -1899,6 +1700,73 @@ func (h *TenantHandler) updateTenantMemoryConfigInternal(c *gin.Context) {
 		"success": true,
 		"data":    updatedTenant.MemoryConfig,
 		"message": "Memory configuration updated successfully",
+	})
+}
+
+// GetTenantAssistantConfig returns the workspace assistant name and access
+// ceiling. Members read it to label the assistant and bound their own level.
+func (h *TenantHandler) GetTenantAssistantConfig(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenant, _ := types.TenantInfoFromContext(ctx)
+	if tenant == nil {
+		logger.Error(ctx, "Workspace is empty")
+		_ = c.Error(errors.NewBadRequestError("Workspace is empty"))
+		return
+	}
+	data := types.AssistantConfig{}
+	if tenant.AssistantConfig != nil {
+		data = *tenant.AssistantConfig
+	}
+	data.Normalize()
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    data,
+	})
+}
+
+// updateTenantAssistantConfigInternal updates the workspace assistant config.
+func (h *TenantHandler) updateTenantAssistantConfigInternal(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	var cfg types.AssistantConfig
+	if err := c.ShouldBindJSON(&cfg); err != nil {
+		logger.Error(ctx, "Failed to parse request parameters", err)
+		_ = c.Error(errors.NewValidationError("Invalid request data").WithDetails(err.Error()))
+		return
+	}
+	if cfg.MaxAccessLevel != "" && !cfg.MaxAccessLevel.Valid() {
+		_ = c.Error(errors.NewBadRequestError("max_access_level must be read_only, confirm or auto_write"))
+		return
+	}
+	cfg.Normalize()
+	if len([]rune(cfg.DisplayName)) > types.MaxAssistantDisplayNameRunes {
+		_ = c.Error(errors.NewBadRequestError(fmt.Sprintf(
+			"display_name must be at most %d characters", types.MaxAssistantDisplayNameRunes)))
+		return
+	}
+
+	tenant, _ := types.TenantInfoFromContext(ctx)
+	if tenant == nil {
+		logger.Error(ctx, "Workspace is empty")
+		_ = c.Error(errors.NewBadRequestError("Workspace is empty"))
+		return
+	}
+
+	tenant.AssistantConfig = &cfg
+	updatedTenant, err := h.service.UpdateTenant(ctx, tenant)
+	if err != nil {
+		if appErr, ok := errors.IsAppError(err); ok {
+			_ = c.Error(appErr)
+		} else {
+			logger.ErrorWithFields(ctx, err, nil)
+			_ = c.Error(errors.NewInternalServerError("Failed to update assistant config").WithDetails(err.Error()))
+		}
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    updatedTenant.AssistantConfig,
+		"message": "Assistant configuration updated successfully",
 	})
 }
 

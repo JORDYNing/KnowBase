@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/reranking"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/reranking"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // resolveRerankModelID picks the rerank model for a retrieval API request:
@@ -48,10 +48,8 @@ func resolveRerankModelID(
 		logger.Warnf(ctx, "Rerank model auto-detection failed: %v", err)
 		return "", "", nil
 	}
-	for _, model := range models {
-		if model != nil && model.Type == types.ModelTypeRerank {
-			return model.ID, types.RerankModelSourceAuto, nil
-		}
+	if model := types.PickDefaultModel(models, types.ModelTypeRerank); model != nil {
+		return model.ID, types.RerankModelSourceAuto, nil
 	}
 	return "", "", nil
 }
@@ -95,8 +93,6 @@ func (s *knowledgeBaseService) HybridSearchWithRerank(ctx context.Context,
 	if tenantInfo, ok := types.TenantInfoFromContext(ctx); ok && tenantInfo != nil {
 		rc = tenantInfo.RetrievalConfig
 	}
-	// Rerank models belong to the caller. A shared KB request executes in
-	// the owner's tenant, so resolve models back in the caller's.
 	modelCtx := ctx
 	if caller := types.CallerFromContext(ctx); caller.TenantID != 0 {
 		modelCtx = types.WithExecutionTenant(ctx, caller.TenantID)
@@ -129,8 +125,8 @@ func (s *knowledgeBaseService) HybridSearchWithRerank(ctx context.Context,
 		diag.Outcome = types.RerankOutcomeNoCandidates
 		return out, nil
 	}
-	pool := chunks[:min(len(chunks), max(topK, types.DefaultRetrievalTopK))]
-	candidates, err := s.processSearchResults(ctx, pool, true)
+	pool := chunks[:min(len(chunks), maxRetrievalPoolSize)]
+	candidates, err := s.processSearchResults(ctx, pool, max(topK, types.DefaultRetrievalTopK), true)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +177,7 @@ func (s *knowledgeBaseService) rerankCandidates(
 		diag.Error = err.Error()
 		return retrievalOrder
 	}
+	s.markSkipGeneratedQuestions(ctx, candidates)
 
 	res := reranking.Rerank(ctx, model, query, candidates, reranking.Options{
 		Threshold:        threshold,
@@ -212,6 +209,7 @@ func (s *knowledgeBaseService) enrichRerankedResults(
 		byChunkID[c.ChunkID] = c
 	}
 	rerankedByID := make(map[string]*types.SearchResult, len(reranked))
+	revisions := make(map[string]int, len(reranked))
 	primary := make([]*types.IndexWithScore, 0, len(reranked))
 	for _, r := range reranked {
 		c, ok := byChunkID[r.ID]
@@ -222,14 +220,15 @@ func (s *knowledgeBaseService) enrichRerankedResults(
 		scored.Score = r.Score
 		primary = append(primary, &scored)
 		rerankedByID[r.ID] = r
+		revisions[r.ID] = r.ContentRevision
 	}
 
-	enriched, err := s.processSearchResults(ctx, primary, false)
+	enriched, err := s.processSearchResultsAtRevisions(ctx, primary, len(primary), false, revisions)
 	if err != nil {
 		return nil, err
 	}
 	for i, r := range enriched {
-		if rr, ok := rerankedByID[r.ID]; ok {
+		if rr, ok := rerankedByID[r.ID]; ok && rr.ContentRevision == r.ContentRevision {
 			enriched[i] = rr
 		}
 	}

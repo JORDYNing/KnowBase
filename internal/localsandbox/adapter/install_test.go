@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/localsandbox"
-	"github.com/Tencent/WeKnora/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
 	"github.com/stretchr/testify/require"
 )
 
@@ -58,10 +58,10 @@ func TestInstallManagerRunsInBoundVersionDir(t *testing.T) {
 	require.Equal(t, "ok", res.Stdout)
 	require.Equal(t, dir, runner.policy.Cwd)
 	require.Empty(t, runner.req.WorkDir, "/workspace means the version dir on host")
-	require.Equal(t, filepath.Join(dir, ".weknora", "cache", "uv"), runner.req.Env["UV_CACHE_DIR"])
-	require.Equal(t, filepath.Join(dir, ".weknora", "cache", "pip"), runner.req.Env["PIP_CACHE_DIR"])
-	require.Equal(t, filepath.Join(dir, ".weknora", "cache", "npm"), runner.req.Env["npm_config_cache"])
-	require.Equal(t, dir, runner.req.Env["WEKNORA_SKILL_DIR"])
+	require.Equal(t, filepath.Join(dir, ".gamelib", "cache", "uv"), runner.req.Env["UV_CACHE_DIR"])
+	require.Equal(t, filepath.Join(dir, ".gamelib", "cache", "pip"), runner.req.Env["PIP_CACHE_DIR"])
+	require.Equal(t, filepath.Join(dir, ".gamelib", "cache", "npm"), runner.req.Env["npm_config_cache"])
+	require.Equal(t, dir, runner.req.Env["GAMELIB_SKILL_DIR"])
 	require.Equal(t, "1", runner.req.Env["X"])
 
 	release()

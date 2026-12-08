@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/localsandbox"
-	"github.com/Tencent/WeKnora/internal/localsandbox/adapter"
-	"github.com/Tencent/WeKnora/internal/localsandbox/skilltree"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox/adapter"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox/skilltree"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
 )
 
 // Host adapters must not version the user's workspace. This compile-time check
@@ -30,13 +30,13 @@ type hostSandboxDeps struct {
 	homeDir    string
 	appDataDir string
 	// sessionRoot is where auto-allocated session workspaces go. Empty falls
-	// back to ~/Documents/WeKnoraLite.
+	// back to ~/.gamelib/sessions.
 	sessionRoot string
 	skillsRoot  string
 	// projects maps a session to a user-approved project directory.
 	// Nil means every session gets an auto-allocated workspace.
 	projects localsandbox.ProjectLookup
-	// modes reports the approval mode. nil means ModeAuto.
+	// modes reports the approval mode. nil means ModeAsk.
 	modes localsandbox.ModeLookup
 }
 
@@ -76,7 +76,9 @@ func buildHostSandbox(deps hostSandboxDeps) *hostSandboxParts {
 	resolver := localsandbox.NewWorkspaceResolver(localsandbox.DirLayout{
 		SessionRoot: sessionRoot,
 	}, deps.projects)
-	builder := localsandbox.NewPolicyBuilder(homeDir, appDataDir).WithSkillsRoot(deps.skillsRoot)
+	builder := localsandbox.NewPolicyBuilder(homeDir, appDataDir).
+		WithSkillsRoot(deps.skillsRoot).
+		WithSessionRoot(sessionRoot)
 	svc := localsandbox.NewService(backend, resolver, builder, deps.modes)
 	return &hostSandboxParts{manager: adapter.New(svc), service: svc, builder: builder}
 }
@@ -91,7 +93,7 @@ func buildHostSandboxManager(deps hostSandboxDeps) sandbox.Manager {
 }
 
 // hostModeLookup reads the machine-local approval mode from desktop prefs.
-// A nil loader means ModeAuto.
+// A nil loader means ModeAsk.
 func hostModeLookup(load HostApprovalModeLoader) localsandbox.ModeLookup {
 	if load == nil {
 		return nil
@@ -103,7 +105,7 @@ func hostModeLookup(load HostApprovalModeLoader) localsandbox.ModeLookup {
 // argument is unused: approval mode is process-wide, not per session.
 //
 // The stored value comes from a file the user can hand-edit. Unknown values
-// become Auto. Known-but-unshipped modes are left intact so Service can refuse
+// become Ask. Known-but-unshipped modes are left intact so Service can refuse
 // them rather than silently widening access.
 type prefsModeLookup struct {
 	load HostApprovalModeLoader
@@ -111,7 +113,7 @@ type prefsModeLookup struct {
 
 func (p prefsModeLookup) ModeForSession(context.Context, string) localsandbox.ApprovalMode {
 	if p.load == nil {
-		return localsandbox.ModeAuto
+		return localsandbox.ModeAsk
 	}
 	return localsandbox.ParseApprovalMode(p.load())
 }
@@ -161,16 +163,16 @@ func finishHostSandbox(parts *hostSandboxParts, skillsRoot string) service.HostS
 }
 
 func defaultHostSessionRoot(homeDir string) string {
-	return filepath.Join(homeDir, "Documents", "WeKnoraLite")
+	return filepath.Join(homeDir, ".gamelib", "sessions")
 }
 
 func defaultHostSkillsRoot(homeDir string) string {
-	return filepath.Join(homeDir, ".weknora", "skills")
+	return filepath.Join(homeDir, ".gamelib", "skills")
 }
 
 func hostAppDataDir(home string) string {
 	if dir, err := os.UserConfigDir(); err == nil && strings.TrimSpace(dir) != "" {
-		return filepath.Join(dir, "WeKnora Lite")
+		return filepath.Join(dir, "Gamelib Lite")
 	}
-	return filepath.Join(home, "Library", "Application Support", "WeKnora Lite")
+	return filepath.Join(home, "Library", "Application Support", "Gamelib Lite")
 }

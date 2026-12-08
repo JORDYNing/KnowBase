@@ -10,15 +10,15 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/api/anthropicmessages"
-	"github.com/Tencent/WeKnora/internal/models/api/googlegenai"
-	"github.com/Tencent/WeKnora/internal/models/api/openaicompletions"
-	"github.com/Tencent/WeKnora/internal/models/api/openairesponses"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/models/utils/ollama"
-	"github.com/Tencent/WeKnora/internal/types"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/api/anthropicmessages"
+	"github.com/JORDYNing/KnowBase/internal/models/api/googlegenai"
+	"github.com/JORDYNing/KnowBase/internal/models/api/openaicompletions"
+	"github.com/JORDYNing/KnowBase/internal/models/api/openairesponses"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/models/utils/ollama"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // Message and the other aliases below re-export the request model defined
@@ -76,6 +76,7 @@ type Chat interface {
 // ChatConfig is the operator-facing configuration of one chat model.
 type ChatConfig struct {
 	Source    types.ModelSource
+	ModelType types.ModelType
 	BaseURL   string
 	ModelName string
 	APIKey    string
@@ -96,13 +97,14 @@ type ChatConfig struct {
 // ConfigFromModel 根据 types.Model 构造 ChatConfig。
 // 保证生产路径（service 层根据 DB 中的模型配置拉起实例）和测试路径
 // （handler 层根据前端表单临时拉起实例）走完全相同的字段映射。
-// appID / appSecret 是已经解密/解析好的 WeKnoraCloud 凭证，调用方负责传入。
+// appID / appSecret 是已经解密/解析好的 厂商凭证，调用方负责传入。
 func ConfigFromModel(m *types.Model, appID, appSecret string) *ChatConfig {
 	if m == nil {
 		return nil
 	}
 	return &ChatConfig{
 		ModelID:        m.ID,
+		ModelType:      m.Type,
 		APIKey:         m.Parameters.APIKey,
 		BaseURL:        m.Parameters.BaseURL,
 		ModelName:      m.Name,
@@ -136,6 +138,13 @@ func NewChat(config *ChatConfig, ollamaService *ollama.OllamaService) (Chat, err
 	return wrapChatConcurrency(c, config.MaxConcurrency, err)
 }
 
+func (c *ChatConfig) modelType() types.ModelType {
+	if c != nil && c.ModelType != "" {
+		return c.ModelType
+	}
+	return types.ModelTypeKnowledgeQA
+}
+
 // Resolve looks the configuration up in the catalog. It is exposed so the
 // handler layer can report the effective protocol and capabilities.
 func Resolve(config *ChatConfig) (*modelruntime.Resolved, error) {
@@ -146,7 +155,7 @@ func Resolve(config *ChatConfig) (*modelruntime.Resolved, error) {
 		Provider:  config.Provider,
 		Model:     config.ModelName,
 		BaseURL:   config.BaseURL,
-		ModelType: types.ModelTypeKnowledgeQA,
+		ModelType: config.modelType(),
 		Extra:     config.ExtraConfig,
 		Override:  config.Spec,
 	})
@@ -179,7 +188,7 @@ func NewRemoteChat(config *ChatConfig) (Chat, error) {
 		}
 	}
 
-	endpoint, err := resolved.Endpoint(types.ModelTypeKnowledgeQA, modelruntime.Connection{
+	endpoint, err := resolved.Endpoint(config.modelType(), modelruntime.Connection{
 		ModelID:     config.ModelID,
 		Credentials: api.Credentials{APIKey: config.APIKey, AppID: config.AppID, AppSecret: config.AppSecret},
 		Headers:     config.CustomHeaders,

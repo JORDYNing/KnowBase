@@ -32,7 +32,7 @@
 | `添加新的网络搜索引擎.md` | [联网搜索](03-features/11-web-search.md)、[扩展点](06-development/03-extension-points.md) |
 | `数据源导入开发文档.md` | [数据源同步](03-features/10-datasource.md)、[扩展点](06-development/03-extension-points.md)；云盘实操另补新页 |
 | `IM集成开发文档.md` | [IM 集成](03-features/12-im-integration.md)、[扩展点](06-development/03-extension-points.md)；旧平台后台截图/批量权限清单不直接复用 |
-| `OIDC认证调用流程.md`、`RBAC说明.md`、`共享空间说明.md` | [认证与授权](03-features/01-tenant-auth.md)、[认证 API](04-api/02-api-auth.md)、[组织 API](04-api/02-api-org.md) |
+| `OIDC认证调用流程.md`、`RBAC说明.md`、`共享空间说明.md` | [团队空间与飞书认证](03-features/01-tenant-auth.md)、[认证 API](04-api/02-api-auth.md)（旧组织共享功能已移除） |
 | `BUILTIN_MODELS.md` | [模型管理](03-features/06-models.md)、[平台管理](03-features/20-platform-admin.md) |
 | `BUILTIN_MCP_SERVICES.md`、`MCP功能使用说明.md`、`zh/mcp-approval.md` | [MCP 集成](03-features/08-mcp.md) |
 | `Langfuse集成.md`、`日志配置.md` | [可观测性](03-features/16-observability.md)、[配置参考](01-getting-started/04-configuration.md) |
@@ -51,7 +51,7 @@
 
 ## docs 目录保留的工程资源
 
-1. **Swagger 生成包**：`internal/router/router.go` 导入 `github.com/Tencent/WeKnora/docs`；`Makefile` 的 `docs` 目标把输出写到该目录。`docs.go` 当前参与后端编译，`swagger_contract_test.go` 还读取 JSON/YAML。普通构建与 CI 未自动生成，暂时保留三份生成物及测试。未来可迁往独立生成包并更新导入、生成路径、测试和 lint 排除；若不提交生成物，必须先把固定版本的生成步骤接入所有构建、测试与发布入口。
+1. **Swagger 生成包**：`internal/router/router.go` 导入 `github.com/JORDYNing/KnowBase/docs`；`Makefile` 的 `docs` 目标将 `swagger.json` 与 `swagger.yaml` 生成到该目录，`docs/docs.go` 通过 `//go:embed swagger.json` 复用同一份规范（不再重复生成巨型内联 Go 字符串），并由 `docs/swagger_sync_test.go` 与 `docs/swagger_contract_test.go` 在 `go test ./docs/...` 中校验生成物同步与契约。
 2. **Lite 发布 README**：`scripts/package-lite.sh` 和 `.github/workflows/release-lite.yml` 复制 `docs/LITE.md` 到离线发布包；迁出时需保留适合离线阅读的 README，不能直接换成含站内相对链接的长篇页面。
 3. **图片**：多语言 README、Helm 等仍引用 `docs/images/`、`docs/assets/`，本次保留。新站自身图片位于 `public/`，不依赖旧目录。
 4. **历史实验**：保留 `poc/docker-sandbox/` 独立 Go 模块及运行说明；它不属于维护中的产品文档。旧手写正文（包括 API、Wiki 副本、路线图、审计和设计记录）已删除。

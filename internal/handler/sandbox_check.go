@@ -7,13 +7,14 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // --- Sandbox connectivity check ---
@@ -242,7 +243,9 @@ func describeProbeMismatch(exitCode int, killed bool, stdout, stderr, execErr st
 }
 
 // firstProbeLine picks the first non-empty line and caps it, so one runaway log
-// line cannot flood the check panel.
+// line cannot flood the check panel. The trailing partial rune (if the cap
+// lands inside a multi-byte character) is dropped so the panel detail stays
+// valid UTF-8.
 func firstProbeLine(output string) string {
 	for _, line := range strings.Split(output, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -250,7 +253,11 @@ func firstProbeLine(output string) string {
 			continue
 		}
 		if len(trimmed) > 300 {
-			return trimmed[:300] + "…"
+			cut := trimmed[:300]
+			for len(cut) > 0 && !utf8.ValidString(cut) {
+				cut = cut[:len(cut)-1]
+			}
+			return cut + "…"
 		}
 		return trimmed
 	}
@@ -302,7 +309,7 @@ func (h *SystemHandler) runDeepSandboxCheck(
 		handle.ID(), result.Provider, sandbox.EffectiveTemplateID(cfg),
 	)
 
-	const marker = "weknora-ok"
+	const marker = "gamelib-ok"
 	start := time.Now()
 	execResult, err := client.Exec(probeCtx, handle, sandbox.RemoteExecRequest{
 		Command: "echo",
@@ -479,7 +486,7 @@ func explainSandboxCreateFailure(
 		if tpl.Status == sandbox.TemplateStatusUntagged {
 			return fmt.Sprintf(
 				"模板 %s 的构建已完成，但没有一个构建带上 %q 标签，创建沙箱时无法解析；"+
-					"请重新构建该模板（删除后由 WeKnora 重新创建即可）",
+					"请重新构建该模板（删除后由 Gamelib 重新创建即可）",
 				templateID, sandbox.DefaultE2BTemplateTag,
 			)
 		}
@@ -518,7 +525,7 @@ func dockerUnavailableCheckReason(err *sandbox.RemoteError) string {
 	return "无法连接 Docker 守护进程 " + host +
 		"。留空地址时跟随本机 docker CLI（DOCKER_HOST 或当前 docker context）。" +
 		"Colima 一般是 unix://$HOME/.colima/default/docker.sock；" +
-		"WeKnora 跑在容器里时需要把该 socket 挂进 app。"
+		"Gamelib 跑在容器里时需要把该 socket 挂进 app。"
 }
 
 func dockerHostFromUnavailableMessage(message string) string {

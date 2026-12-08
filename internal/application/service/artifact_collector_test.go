@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // -----------------------------------------------------------------------------
@@ -170,6 +170,12 @@ type fakeCatalog struct {
 
 func (c *fakeCatalog) Register(context.Context, uint64, string, interfaces.ResourceRegistration) (string, error) {
 	return "", nil
+}
+
+// ReuseByContentHash stays a miss: these tests exercise binding and release, not
+// payload sharing, so the write path must keep running exactly as before.
+func (c *fakeCatalog) ReuseByContentHash(context.Context, uint64, string) (string, bool, error) {
+	return "", false, nil
 }
 
 func (c *fakeCatalog) Resolve(context.Context, string) (*types.StoredResource, error) {

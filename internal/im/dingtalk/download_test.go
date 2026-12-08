@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/im"
 )
 
 func useTestHTTPClient(t *testing.T) {

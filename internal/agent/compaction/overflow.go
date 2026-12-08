@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // Context overflow is worth detecting precisely because the recovery is
@@ -43,7 +43,7 @@ var overflowPatterns = []*regexp.Regexp{
 // something else. Bedrock throttling reads "ThrottlingException: Too many
 // tokens, please wait before trying again", which matches an overflow pattern
 // and is not one. Matched anywhere in the message rather than anchored, since
-// WeKnora sees raw provider errors rather than a pre-normalized prefix.
+// Gamelib sees raw provider errors rather than a pre-normalized prefix.
 var nonOverflowPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)throttling`),
 	regexp.MustCompile(`(?i)service unavailable`),
@@ -108,7 +108,9 @@ func ResponseHitContextLimit(
 
 func isLengthStop(reason string) bool {
 	switch strings.ToLower(strings.TrimSpace(reason)) {
-	case "length", "max_tokens", "max_output_tokens":
+	// model_context_window_exceeded is z.ai's length stop, matching
+	// isLengthFinishReason in the agent engine (#4589).
+	case "length", "max_tokens", "max_output_tokens", "model_context_window_exceeded":
 		return true
 	default:
 		return false

@@ -7,9 +7,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // meEnvVarService is the member-facing slice of the env var surface. Not one
@@ -69,7 +69,7 @@ func respondEnvVarError(c *gin.Context, err error) {
 // @Description  List every sandbox config of this workspace with the caller's own config-wide variables and the credentials its skills declared, each reporting whether it is unset, filled in workspace-wide, or filled in by the caller. Values are never returned.
 // @Tags         Me
 // @Produce      json
-// @Success      200  {object}  map[string]interface{}  "One group per sandbox config"
+// @Success      200  {object}  handler.DataResponse{data=[]service.ConfigEnvGroup}  "One group per sandbox config"
 // @Failure      401  {object}  map[string]interface{}  "Unauthorized"
 // @Security     Bearer
 // @Router       /me/env-vars [get]
@@ -89,7 +89,7 @@ func (h *MeEnvVarHandler) List(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request  body      meEnvVarRequest         true  "Skill, variable name and value"
-// @Success      200      {object}  map[string]interface{}  "Stored"
+// @Success      200      {object}  handler.SuccessResponse  "Stored"
 // @Failure      400      {object}  apperrors.AppError      "Invalid request"
 // @Security     Bearer
 // @Router       /me/env-vars/skill [put]
@@ -112,7 +112,7 @@ func (h *MeEnvVarHandler) SetSkill(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request  body      meEnvVarRequest         true  "Skill and variable name"
-// @Success      200      {object}  map[string]interface{}  "Deleted"
+// @Success      200      {object}  handler.SuccessResponse  "Deleted"
 // @Failure      404      {object}  apperrors.AppError      "Not set"
 // @Security     Bearer
 // @Router       /me/env-vars/skill [delete]
@@ -135,7 +135,7 @@ func (h *MeEnvVarHandler) DeleteSkill(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request  body      meEnvVarRequest         true  "Sandbox config, variable name and value"
-// @Success      200      {object}  map[string]interface{}  "Stored"
+// @Success      200      {object}  handler.SuccessResponse  "Stored"
 // @Failure      400      {object}  apperrors.AppError      "Invalid request"
 // @Security     Bearer
 // @Router       /me/env-vars/sandbox [put]
@@ -160,7 +160,7 @@ func (h *MeEnvVarHandler) SetSandbox(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request  body      meEnvVarRequest         true  "Sandbox config and variable name"
-// @Success      200      {object}  map[string]interface{}  "Deleted"
+// @Success      200      {object}  handler.SuccessResponse  "Deleted"
 // @Failure      404      {object}  apperrors.AppError      "Not set"
 // @Security     Bearer
 // @Router       /me/env-vars/sandbox [delete]

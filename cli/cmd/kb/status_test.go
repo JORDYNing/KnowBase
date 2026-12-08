@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 type fakeStatusSvc struct {
@@ -105,6 +105,24 @@ func TestEmitStatus_Text(t *testing.T) {
 	for _, want := range []string{"kb_x", "5", "20", "true"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("output missing %q:\n%s", want, buf.String())
+		}
+	}
+}
+
+func TestChunkCountDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		kind  string
+		count int64
+		want  string
+	}{
+		{"document", 0, "not reported"}, {"faq", 0, "0"}, {"document", 5, "5"},
+	} {
+		var out bytes.Buffer
+		if err := writeChunkCount(&out, tc.kind, tc.count); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.kind, out.String(), tc.want)
 		}
 	}
 }

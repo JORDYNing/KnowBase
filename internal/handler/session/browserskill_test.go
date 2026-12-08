@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/browserskill"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/browserskill"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -41,10 +41,10 @@ func TestPairingOriginUsesLoopbackListenerForWailsPage(t *testing.T) {
 	req.Host = "[::1]:8080"
 	require.Equal(t, "http://[::1]:8080", pairingOrigin(req, "wails://wails.localhost"))
 
-	req.Host = "weknora.example"
+	req.Host = "gamelib.example"
 	require.Equal(t, "wails://wails.localhost", pairingOrigin(req, "wails://wails.localhost"))
-	require.Equal(t, "https://weknora.example", pairingOrigin(req, "https://weknora.example"))
-	require.Equal(t, "https://weknora.example:8443", pairingOrigin(req, "https://weknora.example:8443"))
+	require.Equal(t, "https://gamelib.example", pairingOrigin(req, "https://gamelib.example"))
+	require.Equal(t, "https://gamelib.example:8443", pairingOrigin(req, "https://gamelib.example:8443"))
 }
 
 func TestPairingOriginIgnoresForeignHostOnLoopback(t *testing.T) {
@@ -53,9 +53,9 @@ func TestPairingOriginIgnoresForeignHostOnLoopback(t *testing.T) {
 	require.Equal(t, "http://127.0.0.1:53124", pairingOrigin(req, "https://evil.example"))
 	require.Equal(t, "http://127.0.0.1:53124", pairingOrigin(req, "http://127.0.0.1:9"))
 
-	req.Host = "weknora.example"
+	req.Host = "gamelib.example"
 	require.NotEqual(t, "https://evil.example", pairingOrigin(req, "https://evil.example"))
-	require.Equal(t, "http://weknora.example", pairingOrigin(req, "https://evil.example"))
+	require.Equal(t, "http://gamelib.example", pairingOrigin(req, "https://evil.example"))
 }
 
 func TestBrowserAccountRequiresUser(t *testing.T) {

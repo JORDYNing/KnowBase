@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/agent"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/agent"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // scriptedTemplateChatModel replays a fixed sequence of responses, one per

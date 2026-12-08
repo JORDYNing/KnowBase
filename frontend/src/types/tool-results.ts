@@ -20,6 +20,7 @@ export type DisplayType =
     | 'database_query'
     | 'web_search_results'
     | 'web_fetch_results'
+    | 'youtube_transcript_import'
     | 'grep_results'
     | 'knowledge_chunks_list'
     | 'wiki_write_page'
@@ -31,8 +32,14 @@ export type DisplayType =
     | 'write_sandbox_file'
     | 'edit_sandbox_file'
     | 'read_skill'
+    | 'image_view'
     | 'mcp_discovery'
-    | 'mcp_call';
+    | 'mcp_call'
+    | 'find_operations'
+    | 'run_operation'
+    | 'search_gamelib_docs'
+    | 'read_gamelib_doc'
+    | 'work_wait';
 
 // Search result item
 export interface SearchResultItem {
@@ -189,11 +196,23 @@ export interface DatabaseQueryData {
     row_count: number;
 }
 
+// An original provider hit, retained when one URL has multiple search excerpts.
+export interface WebSearchProviderResult {
+    title: string;
+    url: string;
+    snippet?: string;
+    content?: string;
+    source?: string;
+    published_at?: string;
+    age?: string;
+}
+
 // Web search result item
 export interface WebSearchResultItem {
     result_index: number;
     title: string;
     url: string;
+    provider_results?: WebSearchProviderResult[];
     snippet?: string;
     content?: string;
     source?: string;
@@ -211,6 +230,9 @@ export interface WebSearchResultItem {
 // Web search results data
 export interface WebSearchResultsData {
     display_type: 'web_search_results';
+    source_type?: 'youtube' | 'steamdb';
+    full_output_path?: string;
+    storage_error?: string;
     query: string;
     results: WebSearchResultItem[];
     count: number;
@@ -449,6 +471,21 @@ export interface ReadSkillData {
     skill_dir?: string;
 }
 
+/** An image read by read_file: a sandbox image file, or images of an attachment. */
+export interface ImageViewData {
+    display_type?: 'image_view';
+    path?: string;
+    file_name?: string;
+    total_images?: number;
+    first_image?: number;
+    returned?: number;
+    image_numbers?: number[];
+    /** Aligned with image_numbers; present when a vision model described the images. */
+    image_descriptions?: string[];
+    image_errors?: string[];
+    next_path?: string;
+}
+
 // Union type for all wiki edit data
 export type WikiEditData = WikiWritePageData | WikiReplaceTextData | WikiRenamePageData | WikiDeletePageData;
 
@@ -465,6 +502,7 @@ export type ToolResultData =
     | DatabaseQueryData
     | WebSearchResultsData
     | WebFetchResultsData
+    | YouTubeTranscriptData
     | GrepResultsData
     | KnowledgeChunksListData
     | WikiWritePageData
@@ -473,7 +511,8 @@ export type ToolResultData =
     | WikiDeletePageData
     | ShellExecData
     | ListSandboxFilesData
-    | ReadSkillData;
+    | ReadSkillData
+    | ImageViewData;
 
 // Action data (from index.vue)
 export interface ActionData {
@@ -486,4 +525,18 @@ export interface ActionData {
     details?: boolean;
     display_type?: DisplayType;
     tool_data?: Record<string, any>;
+}
+
+export interface YouTubeTranscriptData {
+    display_type?: 'youtube_transcript_import';
+    video_id?: string;
+    title?: string;
+    url?: string;
+    language?: string;
+    knowledge_id?: string;
+    knowledge_base_id?: string;
+    knowledge_base_name?: string;
+    document_url?: string;
+    status?: string;
+    already_exists?: boolean;
 }

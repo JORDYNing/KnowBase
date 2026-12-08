@@ -81,20 +81,6 @@ func (a *App) GetDesktopListenPublicActive() bool {
 	return a.listenPublic
 }
 
-// CheckForUpdates manually triggers the update check from the frontend.
-func (a *App) CheckForUpdates() {
-	if a.ctx != nil {
-		checkUpdate(a.ctx, desktopAboutVersion(), true, false)
-	}
-}
-
-// AutoCheckForUpdates silently checks for updates and downloads them.
-func (a *App) AutoCheckForUpdates() {
-	if a.ctx != nil {
-		checkUpdate(a.ctx, desktopAboutVersion(), false, true)
-	}
-}
-
 // GetAutoSetupToken exposes the per-process capability only through the native bridge.
 func (a *App) GetAutoSetupToken() string { return a.setupToken }
 
@@ -103,8 +89,7 @@ func (a *App) GetApprovalMode() string {
 	return LoadApprovalMode()
 }
 
-// SetApprovalMode persists the approval mode. Unshipped modes ("ask", "full")
-// are rejected; currently only "auto" can be stored.
+// SetApprovalMode persists the default approval mode ("ask" or "auto").
 func (a *App) SetApprovalMode(mode string) error {
 	return SaveApprovalMode(mode)
 }

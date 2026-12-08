@@ -45,6 +45,17 @@ export interface EmbedChannelPublicConfig {
   agent_web_search_enabled?: boolean
   agent_image_upload_enabled?: boolean
   default_locale?: string
+  /** Set by the server when authenticated with a host-bound ems_ session token. */
+  visitor_id?: string
+}
+
+export interface EmbedVisitorSessionItem {
+  id: string
+  sig: string
+  title: string
+  has_messages: boolean
+  created_at: string
+  updated_at: string
 }
 
 export type EmbedLocaleTag = 'zh-CN' | 'zh-TW' | 'en-US' | 'ko-KR' | 'ja-JP' | 'ru-RU' | ''
@@ -60,10 +71,10 @@ export type WidgetPosition = 'bottom-right' | 'bottom-left' | 'top-right' | 'top
 export const EMBED_SESSION_TOKEN_PREFIX = 'ems_'
 
 /** localStorage key prefix for persisted embed chat sessions (per channel). */
-export const EMBED_CHAT_SESSION_STORAGE_PREFIX = 'weknora-embed-session:'
+export const EMBED_CHAT_SESSION_STORAGE_PREFIX = 'gamelib-embed-session:'
 
 /** localStorage key prefix for anonymous embed visitor ids (per channel). */
-export const EMBED_VISITOR_STORAGE_PREFIX = 'weknora-embed-visitor:'
+export const EMBED_VISITOR_STORAGE_PREFIX = 'gamelib-embed-visitor:'
 
 export function embedVisitorStorageKey(channelId: string): string {
   return `${EMBED_VISITOR_STORAGE_PREFIX}${channelId}`
@@ -288,6 +299,14 @@ export async function getEmbedConfig(channelId: string, token: string) {
   )
 }
 
+export async function listEmbedSessions(channelId: string, token: string, limit = 30) {
+  const qs = typeof limit === 'number' && limit > 0 ? `?limit=${limit}` : ''
+  return get<{ success: boolean; data: { sessions: EmbedVisitorSessionItem[] } }>(
+    `/api/v1/embed/${channelId}/sessions${qs}`,
+    { headers: { Authorization: `Embed ${token}` } },
+  )
+}
+
 export async function createEmbedSession(channelId: string, token: string) {
   return post<{ success: boolean; data: { id: string; sig: string } }>(
     `/api/v1/embed/${channelId}/sessions`,
@@ -296,10 +315,11 @@ export async function createEmbedSession(channelId: string, token: string) {
   )
 }
 
-export async function exchangeEmbedSession(channelId: string, publishToken: string) {
-  return post<{ success: boolean; data: { session_token: string; expires_in: number } }>(
+export async function exchangeEmbedSession(channelId: string, publishToken: string, visitorId?: string) {
+  const trimmed = visitorId?.trim()
+  return post<{ success: boolean; data: { session_token: string; expires_in: number; visitor_id?: string } }>(
     `/api/v1/embed/${channelId}/exchange`,
-    {},
+    trimmed ? { visitor_id: trimmed } : {},
     { headers: { Authorization: `Embed ${publishToken}` } },
   )
 }
@@ -318,12 +338,19 @@ export async function stopEmbedSession(
   return post(`/api/v1/embed/${channelId}/sessions/${sessionId}/stop`, { message_id: messageId }, { headers })
 }
 
+/** Return an ASCII-safe value for X-Embed-Visitor, or '' when non-ASCII/control characters are present. */
+export function safeEmbedVisitorHeader(visitorId?: string): string {
+  const visitor = visitorId?.trim() || ''
+  if (!visitor || !/^[ -~]+$/.test(visitor)) return ''
+  return visitor
+}
+
 function embedSessionHeaders(token: string, sessionSig: string, visitorId?: string): Record<string, string> {
   const headers: Record<string, string> = {
     Authorization: `Embed ${token}`,
     'X-Embed-Session': sessionSig,
   }
-  const visitor = visitorId?.trim()
+  const visitor = safeEmbedVisitorHeader(visitorId)
   if (visitor) headers['X-Embed-Visitor'] = visitor
   return headers
 }
@@ -406,13 +433,32 @@ export async function resolveEmbedToolApproval(
   sessionSig: string,
   visitorId: string,
   pendingId: string,
-  body: { decision: 'approve' | 'reject'; modified_args?: Record<string, unknown>; reason?: string },
-): Promise<void> {
-  await post(
+  body: { decision: 'approve' | 'reject'; modified_args?: Record<string, unknown>; reason?: string; allow_in_session?: boolean },
+): Promise<{ resumed: boolean }> {
+  const res: any = await post(
     `/api/v1/embed/${channelId}/sessions/${encodeURIComponent(sessionId)}/tool-approvals/${encodeURIComponent(pendingId)}`,
     body,
     { headers: embedSessionHeaders(token, sessionSig, visitorId) },
   )
+  return { resumed: Boolean(res?.resumed) }
+}
+
+export async function resolveEmbedAgentPrompt(
+  channelId: string,
+  token: string,
+  sessionId: string,
+  sessionSig: string,
+  visitorId: string,
+  promptId: string,
+  kind: string,
+  response: Record<string, unknown>,
+): Promise<{ resumed: boolean }> {
+  const res: any = await post(
+    `/api/v1/embed/${channelId}/sessions/${encodeURIComponent(sessionId)}/prompts/${encodeURIComponent(promptId)}`,
+    { kind, response },
+    { headers: embedSessionHeaders(token, sessionSig, visitorId) },
+  )
+  return { resumed: Boolean(res?.resumed) }
 }
 
 export async function getEmbedMessageList(
@@ -436,8 +482,8 @@ export async function getEmbedMessageList(
   )
 }
 
-const EMBED_MSG_SOURCE = 'weknora-embed'
-const EMBED_HOST_SOURCE = 'weknora-host'
+const EMBED_MSG_SOURCE = 'gamelib-embed'
+const EMBED_HOST_SOURCE = 'gamelib-host'
 
 // The exact parent origin, learned from the first trusted host message
 // (trust-on-first-use). Once known, every inbound/outbound message is pinned to
@@ -613,7 +659,7 @@ export function buildWidgetSnippet(
   const base = safeBaseUrl(opts?.baseUrl)
   const position = opts?.position || 'bottom-right'
   const attrs = [
-    `src="${escapeHtmlAttr(`${base}/weknora-widget.js`)}"`,
+    `src="${escapeHtmlAttr(`${base}/gamelib-widget.js`)}"`,
     `data-channel="${escapeHtmlAttr(channelId)}"`,
     `data-token="${escapeHtmlAttr(token)}"`,
     `data-position="${escapeHtmlAttr(position)}"`,
@@ -625,7 +671,7 @@ export function buildWidgetSnippet(
 }
 
 /** Default placeholder for the integrator's own token-minting endpoint. */
-export const SECURE_TOKEN_ENDPOINT_PLACEHOLDER = 'https://your-backend.example.com/weknora/embed-token'
+export const SECURE_TOKEN_ENDPOINT_PLACEHOLDER = 'https://your-backend.example.com/gamelib/embed-token'
 
 /**
  * Secure-mode widget snippet: the page references an endpoint on the
@@ -640,7 +686,7 @@ export function buildSecureWidgetSnippet(
   const position = opts?.position || 'bottom-right'
   const endpoint = opts?.tokenEndpoint || SECURE_TOKEN_ENDPOINT_PLACEHOLDER
   const attrs = [
-    `src="${escapeHtmlAttr(`${base}/weknora-widget.js`)}"`,
+    `src="${escapeHtmlAttr(`${base}/gamelib-widget.js`)}"`,
     `data-channel="${escapeHtmlAttr(channelId)}"`,
     `data-token-endpoint="${escapeHtmlAttr(endpoint)}"`,
     `data-position="${escapeHtmlAttr(position)}"`,
@@ -659,23 +705,25 @@ export function buildSecureServerNodeExample(channelId: string, opts?: { baseUrl
   const base = safeBaseUrl(opts?.baseUrl)
   const exchangeUrl = `${base}/api/v1/embed/${channelId}/exchange`
   return [
-    `// Node/Express — keep WEKNORA_PUBLISH_TOKEN only on the server (env var).`,
-    `app.get('/weknora/embed-token', async (req, res) => {`,
-    `  // Only mint for logged-in visitors — e.g. session cookie or Bearer token.`,
-    `  const auth = req.headers.authorization || ''`,
-    `  const hasSession = Boolean(req.cookies?.session_id)`,
-    `  if (!hasSession && !auth.startsWith('Bearer ')) {`,
+    `// Node/Express — keep GAMELIB_PUBLISH_TOKEN only on the server (env var).`,
+    `// Use your own auth middleware (requireAuth) to authenticate the request first.`,
+    `app.get('/gamelib/embed-token', requireAuth, async (req, res) => {`,
+    `  // Derive a channel-unique ID (e.g. "<host_tenant_id>:<host_user_id>"); fail closed if unauthenticated.`,
+    `  const visitorId = req.user?.tenantId ? \`\${req.user.tenantId}:\${req.user.id}\` : req.user?.id`,
+    `  if (!visitorId) {`,
     `    return res.status(401).json({ error: 'unauthorized' })`,
     `  }`,
     `  const r = await fetch('${exchangeUrl}', {`,
     `    method: 'POST',`,
     `    headers: {`,
-    `      Authorization: 'Embed ' + process.env.WEKNORA_PUBLISH_TOKEN,`,
+    `      Authorization: 'Embed ' + process.env.GAMELIB_PUBLISH_TOKEN,`,
+    `      'Content-Type': 'application/json',`,
     `      Origin: 'https://your-site.example.com', // must match channel allowed_origins`,
     `    },`,
+    `    body: JSON.stringify({ visitor_id: String(visitorId) }),`,
     `  })`,
     `  const body = await r.json()`,
-    `  if (!body?.data?.session_token) return res.status(502).json({ error: 'mint failed' })`,
+    `  if (!r.ok || !body?.data?.session_token) return res.status(502).json({ error: 'mint failed' })`,
     `  res.json({ token: body.data.session_token, expiresIn: body.data.expires_in })`,
     `})`,
   ].join('\n')
@@ -685,14 +733,19 @@ export function buildSecureServerGoExample(channelId: string, opts?: { baseUrl?:
   const base = safeBaseUrl(opts?.baseUrl)
   const exchangeUrl = `${base}/api/v1/embed/${channelId}/exchange`
   return [
-    `// Go net/http — keep WEKNORA_PUBLISH_TOKEN only on the server (env var).`,
+    `// Go net/http — keep GAMELIB_PUBLISH_TOKEN only on the server (env var).`,
     `func embedTokenHandler(w http.ResponseWriter, r *http.Request) {`,
-    `  if r.Header.Get("Authorization") == "" && r.Header.Get("Cookie") == "" {`,
+    `  // Authenticate via your session/JWT middleware and build a channel-unique ID`,
+    `  // (e.g. "<host_tenant_id>:<host_user_id>"); fail closed if unauthenticated.`,
+    `  visitorID, ok := authenticatedVisitorID(r.Context())`,
+    `  if !ok || visitorID == "" {`,
     `    http.Error(w, \`{"error":"unauthorized"}\`, http.StatusUnauthorized)`,
     `    return`,
     `  }`,
-    `  req, _ := http.NewRequest(http.MethodPost, "${exchangeUrl}", nil)`,
-    `  req.Header.Set("Authorization", "Embed "+os.Getenv("WEKNORA_PUBLISH_TOKEN"))`,
+    `  payload, _ := json.Marshal(map[string]string{"visitor_id": visitorID})`,
+    `  req, _ := http.NewRequest(http.MethodPost, "${exchangeUrl}", bytes.NewReader(payload))`,
+    `  req.Header.Set("Authorization", "Embed "+os.Getenv("GAMELIB_PUBLISH_TOKEN"))`,
+    `  req.Header.Set("Content-Type", "application/json")`,
     `  req.Header.Set("Origin", "https://your-site.example.com") // must match channel allowed_origins`,
     `  resp, err := http.DefaultClient.Do(req)`,
     `  if err != nil || resp.StatusCode >= 300 {`,
@@ -700,7 +753,7 @@ export function buildSecureServerGoExample(channelId: string, opts?: { baseUrl?:
     `    return`,
     `  }`,
     `  defer resp.Body.Close()`,
-    `  var body struct { Data struct { SessionToken string \`json:"session_token"\` ExpiresIn int \`json:"expires_in"\` } \`json:"data"\` }`,
+    `  var body struct { Data struct { SessionToken string \`json:"session_token"\`; ExpiresIn int \`json:"expires_in"\` } \`json:"data"\` }`,
     `  if json.NewDecoder(resp.Body).Decode(&body) != nil || body.Data.SessionToken == "" {`,
     `    http.Error(w, \`{"error":"mint failed"}\`, http.StatusBadGateway)`,
     `    return`,
@@ -741,6 +794,16 @@ export function onEmbedHostToken(handler: (token: string, channelId?: string) =>
     const token = String(e.data.token || '').trim()
     if (!token) return
     handler(token, e.data.channel_id)
+  }
+  window.addEventListener('message', listener)
+  return () => window.removeEventListener('message', listener)
+}
+
+/** Listen for an explicit identity reset from the parent host page (e.g. SPA logout or account switch). */
+export function onEmbedHostResetIdentity(handler: (channelId?: string) => void) {
+  const listener = (e: MessageEvent) => {
+    if (!isTrustedParentMessage(e) || e.data.type !== 'reset_identity') return
+    handler(e.data.channel_id)
   }
   window.addEventListener('message', listener)
   return () => window.removeEventListener('message', listener)

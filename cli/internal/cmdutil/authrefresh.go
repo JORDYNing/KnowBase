@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Tencent/WeKnora/cli/internal/secrets"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/secrets"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // Refresher is the narrow SDK surface RefreshAndPersist depends on.
@@ -20,20 +20,23 @@ type Refresher interface {
 // persisted as a side-effect, so callers only need the access value to
 // retry the original request).
 //
-// Single canonical implementation shared by `weknora auth refresh` and the
+// Single canonical implementation shared by `gamelib auth refresh` and the
 // AuthRetryTransport's refresh closure - both used to inline the same
 // six-step sequence with subtly diverging error wording.
 func RefreshAndPersist(ctx context.Context, store secrets.Store, refresher Refresher, profileName string) (string, error) {
 	refresh, err := store.Get(profileName, "refresh")
+	// A read failure means the local store is unusable (keychain denied,
+	// unreadable file) — a different failure from "no refresh token stored",
+	// and it must not send agents down the re-login path.
+	if err != nil && !errors.Is(err, secrets.ErrNotFound) {
+		return "", Wrapf(CodeLocalKeychainDenied, err, "load refresh token")
+	}
 	if errors.Is(err, secrets.ErrNotFound) || refresh == "" {
 		return "", &Error{
 			Code:    CodeAuthTokenExpired,
 			Message: "refresh token missing for profile " + profileName,
-			Hint:    "run `weknora auth login` to re-authenticate",
+			Hint:    "run `gamelib auth login` to re-authenticate",
 		}
-	}
-	if err != nil {
-		return "", Wrapf(CodeLocalKeychainDenied, err, "load refresh token")
 	}
 
 	resp, err := refresher.RefreshToken(ctx, refresh)
@@ -51,7 +54,7 @@ func RefreshAndPersist(ctx context.Context, store secrets.Store, refresher Refre
 		return "", &Error{
 			Code:    CodeAuthTokenExpired,
 			Message: msg,
-			Hint:    "run `weknora auth login` to re-authenticate",
+			Hint:    "run `gamelib auth login` to re-authenticate",
 		}
 	}
 

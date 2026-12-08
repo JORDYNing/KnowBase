@@ -123,18 +123,6 @@
         </div>
       </div>
 
-      <!-- 自动下载更新开关 (Lite edition only) -->
-      <div class="setting-row" v-if="authStore.isLiteMode">
-        <div class="setting-info">
-          <label>{{ $t('settings.autoCheckUpdate') }}</label>
-          <p class="desc">{{ $t('settings.autoCheckUpdateDesc') }}</p>
-        </div>
-        <div class="setting-control">
-          <t-switch
-            v-model="isAutoCheckUpdateEnabled"
-          />
-        </div>
-      </div>
     </div>
   </div>
 </template>
@@ -143,9 +131,9 @@
 import { ref, onMounted, computed, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { useI18n } from 'vue-i18n'
-import { useSettingsStore } from '@/stores/settings'
-import { useAuthStore } from '@/stores/auth'
+import { normalizeMainLocale, setI18nLanguage } from '@/i18n'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
+import HostApprovalDefaultSetting from './components/HostApprovalDefaultSetting.vue'
 import {
   useFont,
   SANS_STACKS,
@@ -158,8 +146,6 @@ import {
 } from '@/composables/useFont'
 
 const { t, locale } = useI18n()
-const settingsStore = useSettingsStore()
-const authStore = useAuthStore()
 const { currentTheme, setTheme } = useTheme()
 const {
   currentSans,
@@ -171,13 +157,14 @@ const {
 } = useFont()
 
 // 本地状态
-const localLanguage = ref('zh-CN')
+const localLanguage = ref(locale.value || 'zh-CN')
 const localTheme = ref<ThemeMode>(currentTheme.value)
 const localSansFont = ref<FontKey>(currentSans.value)
 const localMonoFont = ref<MonoFontKey>(currentMono.value)
 const localFontSize = ref<FontSizeKey>(currentSize.value)
 
 // Keep the form in sync if preferences change externally (e.g. on user switch).
+watch(locale, (val) => { if (val) localLanguage.value = val })
 watch(currentTheme, (val) => { localTheme.value = val })
 watch(currentSans, (val) => { localSansFont.value = val })
 watch(currentMono, (val) => { localMonoFont.value = val })
@@ -205,39 +192,36 @@ const monoFontOptions = computed<{ value: MonoFontKey; label: string; preview: s
 const currentSansStack = computed(() => SANS_STACKS[localSansFont.value] ?? SANS_STACKS.system)
 const currentMonoStack = computed(() => MONO_STACKS[localMonoFont.value] ?? MONO_STACKS.system)
 
-// 自动检查更新状态
-const isAutoCheckUpdateEnabled = computed({
-  get: () => settingsStore.isAutoCheckUpdateEnabled,
-  set: (val) => {
-    settingsStore.toggleAutoCheckUpdate(val)
-    if (val) {
-      // @ts-ignore
-      if (window.go && window.go.main && window.go.main.App && window.go.main.App.AutoCheckForUpdates) {
-        // @ts-ignore
-        window.go.main.App.AutoCheckForUpdates()
-      }
-    }
-  }
-})
-
 // 初始化加载
-onMounted(() => {
+onMounted(async () => {
   // 从 localStorage 加载语言设置
   const savedLocale = localStorage.getItem('locale')
   if (savedLocale) {
-    localLanguage.value = savedLocale
-    locale.value = savedLocale
+    try {
+      localLanguage.value = await setI18nLanguage(savedLocale)
+    } catch {
+      localLanguage.value = locale.value
+    }
   } else {
     localLanguage.value = locale.value
   }
 })
 
 // 处理语言变化
-const handleLanguageChange = () => {
-  locale.value = localLanguage.value
-  localStorage.setItem('locale', localLanguage.value)
-  MessagePlugin.success(t('language.languageSaved'))
+const handleLanguageChange = async () => {
+  const requested = normalizeMainLocale(localLanguage.value)
+  try {
+    const applied = await setI18nLanguage(requested)
+    localLanguage.value = applied
+    if (applied === requested) {
+      MessagePlugin.success(t('language.languageSaved'))
     }
+  } catch (err) {
+    localLanguage.value = locale.value
+    console.error('[Gamelib] Failed to switch language:', err)
+    MessagePlugin.error(t('common.failed'))
+  }
+}
 
 // 处理主题变化
 const handleThemeChange = (val: ThemeMode) => {

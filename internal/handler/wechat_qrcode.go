@@ -3,8 +3,8 @@ package handler
 import (
 	"net/http"
 
-	"github.com/Tencent/WeKnora/internal/im/wechat"
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/im/wechat"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 	"github.com/gin-gonic/gin"
 )
 

@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/application/service/retriever"
-	werrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/service/retriever"
+	werrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/tracing/langfuse"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 	"gorm.io/gorm"
@@ -28,7 +28,6 @@ type knowledgeTagService struct {
 	ownership      retriever.TenantStoreOwnership
 	modelService   interfaces.ModelService
 	task           interfaces.TaskEnqueuer
-	kbShareService interfaces.KBShareService
 	tenantRepo     interfaces.TenantRepository
 	audit          interfaces.AuditLogService
 }
@@ -43,7 +42,6 @@ func NewKnowledgeTagService(
 	ownership retriever.TenantStoreOwnership,
 	modelService interfaces.ModelService,
 	task interfaces.TaskEnqueuer,
-	kbShareService interfaces.KBShareService,
 	tenantRepo interfaces.TenantRepository,
 	audit interfaces.AuditLogService,
 ) (interfaces.KnowledgeTagService, error) {
@@ -56,7 +54,6 @@ func NewKnowledgeTagService(
 		ownership:      ownership,
 		modelService:   modelService,
 		task:           task,
-		kbShareService: kbShareService,
 		tenantRepo:     tenantRepo,
 		audit:          audit,
 	}, nil
@@ -82,7 +79,7 @@ func (s *knowledgeTagService) ListTags(
 		return nil, err
 	}
 
-	effectiveTenantID, err := resolveKBReadTenant(ctx, kb, s.kbShareService)
+	effectiveTenantID, err := resolveKBReadTenant(ctx, kb)
 	if err != nil {
 		return nil, err
 	}
@@ -301,6 +298,7 @@ func (s *knowledgeTagService) DeleteTag(ctx context.Context, id string, force bo
 			TenantID:        tenantID,
 			KnowledgeIDs:    knowledgeIDs,
 			Initiator:       types.TaskInitiatorFromContext(ctx),
+			Language:        types.LanguageFromContextOrDefault(ctx),
 		}
 		langfuse.InjectTracing(ctx, &payload)
 		payloadBytes, err := json.Marshal(payload)

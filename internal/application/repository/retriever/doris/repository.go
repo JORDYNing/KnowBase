@@ -7,14 +7,14 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/google/uuid"
 )
 
 const (
-	defaultTableBaseName = "weknora_embeddings"
+	defaultTableBaseName = "gamelib_embeddings"
 	envDorisTablePrefix  = "DORIS_TABLE_PREFIX"
 )
 

@@ -21,6 +21,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'download'): void;
   (e: 'edit'): void;
+  (e: 'rename'): void;
   (e: 'view-trace'): void;
   (e: 'reparse'): void;
   (e: 'cancel-parse'): void;
@@ -50,6 +51,12 @@ const fileName = computed(() => props.item.file_name || props.item.title || prop
     <t-icon class="icon" name="download" />
     <span>{{ $t('common.download') }}</span>
   </div>
+
+  <button v-if="canMutateKnowledge && item.type === 'file'" type="button"
+    class="doc-action-menu-item rename-action" @click.stop="emit('rename')">
+    <t-icon class="icon" name="edit" />
+    <span>{{ $t('knowledgeBase.renameDocument') }}</span>
+  </button>
 
   <!-- 编辑文档 -->
   <div v-if="item.type === 'manual'" class="doc-action-menu-item" @click.stop="emit('edit')">
@@ -125,6 +132,17 @@ const fileName = computed(() => props.item.file_name || props.item.title || prop
 </template>
 
 <style scoped lang="less">
+.rename-action {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.rename-action:focus-visible {
+  outline: 2px solid var(--app-focus-border);
+  outline-offset: -2px;
+}
+
 .doc-action-menu-item {
   display: flex;
   align-items: center;

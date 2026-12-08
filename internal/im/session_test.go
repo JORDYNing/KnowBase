@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 func TestMakeUserKey_UserMode(t *testing.T) {

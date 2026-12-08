@@ -9,7 +9,7 @@ import (
 
 	cubesandbox "github.com/tencentcloud/CubeSandbox/sdk/go"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -67,15 +67,15 @@ func TestCubeRemoteClientCreateSnapshot(t *testing.T) {
 	handle, err := client.Create(ctx, RemoteCreateRequest{TemplateID: "template-a"})
 	require.NoError(t, err)
 
-	ref, err := client.CreateSnapshot(ctx, handle.ID(), "weknora-sk-cfg1-g1")
+	ref, err := client.CreateSnapshot(ctx, handle.ID(), "gamelib-sk-cfg1-g1")
 
 	require.NoError(t, err)
 	require.Equal(t, "snap-1", ref.ID)
-	require.Equal(t, []string{"weknora-sk-cfg1-g1"}, ref.Names)
+	require.Equal(t, []string{"gamelib-sk-cfg1-g1"}, ref.Names)
 	mock.mu.Lock()
 	body := mock.snapshotCreateBody
 	mock.mu.Unlock()
-	require.Equal(t, "weknora-sk-cfg1-g1", body["name"])
+	require.Equal(t, "gamelib-sk-cfg1-g1", body["name"])
 }
 
 func TestCubeRemoteClientCreateSnapshotRejectsEmptySandboxID(t *testing.T) {
@@ -137,9 +137,9 @@ func TestCubeRemoteClientListSnapshotsPagesAllResults(t *testing.T) {
 	require.NoError(t, err)
 	second, err := client.Create(ctx, RemoteCreateRequest{TemplateID: "template-a"})
 	require.NoError(t, err)
-	firstRef, err := client.CreateSnapshot(ctx, first.ID(), "weknora-sk-cfg1-g1")
+	firstRef, err := client.CreateSnapshot(ctx, first.ID(), "gamelib-sk-cfg1-g1")
 	require.NoError(t, err)
-	secondRef, err := client.CreateSnapshot(ctx, first.ID(), "weknora-sk-cfg2-g1")
+	secondRef, err := client.CreateSnapshot(ctx, first.ID(), "gamelib-sk-cfg2-g1")
 	require.NoError(t, err)
 	_, err = client.CreateSnapshot(ctx, second.ID(), "other")
 	require.NoError(t, err)
@@ -287,7 +287,7 @@ func TestCubeRemoteClientCreateForwardsNetworkPolicy(t *testing.T) {
 	require.Equal(t, false, second["action"].(map[string]any)["allow"])
 }
 
-// WeKnora's default deliberately differs from Cube's: an unspecified policy
+// Gamelib's default deliberately differs from Cube's: an unspecified policy
 // closes inbound access, because "anyone who knows the sandbox ID" used to be
 // the only barrier in front of the sandbox URL. Egress stays open so skill
 // installs keep working.
@@ -322,7 +322,7 @@ func TestCubeRemoteHandleExposesTrafficAccessToken(t *testing.T) {
 }
 
 // The provider issues the traffic token once, at create time. Everything that
-// re-attaches later — auto-resume, a WeKnora restart, an artifact download —
+// re-attaches later — auto-resume, a Gamelib restart, an artifact download —
 // has to put it back or every data-plane call answers 403.
 func TestCubeRemoteClientConnectRestoresTrafficAccessToken(t *testing.T) {
 	mock := newCubeMockServer(t)
@@ -532,6 +532,30 @@ func TestCubeRemoteClientExecArgvAndShell(t *testing.T) {
 	require.True(t, IsRemoteInvalidRequest(err))
 }
 
+func TestCubeRemoteClientExecForwardsBufferedOutput(t *testing.T) {
+	mock := newCubeMockServer(t)
+	mock.SetExecutor(func(string, string, []string) (string, string, int) {
+		return "out-line\n", "err-line\n", 0
+	})
+	client := newTestCubeRemoteClient(t, mock)
+	ctx := context.Background()
+	handle, err := client.Create(ctx, RemoteCreateRequest{TemplateID: "template-a"})
+	require.NoError(t, err)
+
+	var got []string
+	result, err := client.Exec(ctx, handle, RemoteExecRequest{
+		Command: "printf '%s' ok",
+		Shell:   true,
+		OnOutput: func(stream string, chunk []byte) {
+			got = append(got, stream+":"+string(chunk))
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "out-line\n", result.Stdout)
+	require.Equal(t, "err-line\n", result.Stderr)
+	require.Equal(t, []string{"stdout:out-line\n", "stderr:err-line\n"}, got)
+}
+
 func TestCubeRemoteClientExecTimeoutIsKilled(t *testing.T) {
 	mock := newCubeMockServer(t)
 	// A slow executor lets the outer request timeout fire before the mock
@@ -642,6 +666,10 @@ func TestNormalizeCubeError(t *testing.T) {
 		{"template not found", "Create", cubesandbox.ErrTemplateNotFound, RemoteErrorKindInvalidRequest},
 		{"authentication", "Health", cubesandbox.ErrAuthentication, RemoteErrorKindAuthentication},
 		{"path not found", "Stat", &cubesandbox.NotFoundError{Path: "/x"}, RemoteErrorKindNotFound},
+		{"list missing session dir", "ListDir", errors.New(
+			"failed to list /workspace/sessions/f2e82fcb-abf8-4677-9567-5e20d6cbcb1f/input: " +
+				"path not found: lstat /workspace/sessions/f2e82fcb-abf8-4677-9567-5e20d6cbcb1f: " +
+				"no such file or directory"), RemoteErrorKindNotFound},
 		{"gone", "Get", &cubesandbox.APIError{StatusCode: http.StatusGone}, RemoteErrorKindTerminal},
 		{"conflict", "Connect", &cubesandbox.APIError{StatusCode: http.StatusConflict}, RemoteErrorKindConflict},
 		{"rate limited", "Create", &cubesandbox.APIError{StatusCode: http.StatusTooManyRequests}, RemoteErrorKindCapacity},
@@ -686,8 +714,9 @@ func TestCubeDesktopTemplateSpecDoesNotNatWebsockify(t *testing.T) {
 	require.Equal(t, []uint16{CubeEnvdPort}, spec["exposedPorts"])
 	require.Equal(t, uint16(CubeEnvdPort), spec["probePort"])
 	require.Equal(t, CubeEnvdHealthPath, spec["probePath"])
-	// 1G (the standard value) is too small once XFCE is installed.
-	require.Equal(t, "8G", spec["writableLayerSize"])
+	// Cube has no volumes: every session's workspace and browser profile on
+	// the machine lives on the writable layer.
+	require.Equal(t, "64G", spec["writableLayerSize"])
 	require.Equal(t, true, spec["allowInternetAccess"])
 	require.Equal(t, []string{"/usr/bin/envd"}, spec["command"])
 	require.Equal(t, []string{"-port", "49983", "-isnotfc"}, spec["args"])

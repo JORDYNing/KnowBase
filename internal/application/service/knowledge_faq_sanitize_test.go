@@ -3,7 +3,7 @@ package service
 import (
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,13 +26,13 @@ func TestSanitizeFAQEntryPayloadKeepsOriginalText(t *testing.T) {
 	// dropped, no lower-casing or punctuation stripping (that is Normalize,
 	// which is for hashing and indexing).
 	meta, err := sanitizeFAQEntryPayload(&types.FAQEntryPayload{
-		StandardQuestion: "What is WeKnora?",
-		SimilarQuestions: []string{"Tell me about WeKnora!"},
+		StandardQuestion: "What is Gamelib?",
+		SimilarQuestions: []string{"Tell me about Gamelib!"},
 		Answers:          []string{"A RAG framework."},
 	})
 	require.NoError(t, err)
-	require.Equal(t, "What is WeKnora?", meta.StandardQuestion)
-	require.Equal(t, []string{"Tell me about WeKnora!"}, meta.SimilarQuestions)
+	require.Equal(t, "What is Gamelib?", meta.StandardQuestion)
+	require.Equal(t, []string{"Tell me about Gamelib!"}, meta.SimilarQuestions)
 }
 
 func TestSanitizeFAQEntryPayloadRejectsBlankAnswers(t *testing.T) {

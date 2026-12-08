@@ -22,9 +22,9 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/im"
-	"github.com/Tencent/WeKnora/internal/logger"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/gin-gonic/gin"
 )
 
@@ -35,7 +35,7 @@ const (
 	// defaultBotType is the bot_type for iLink get_bot_qrcode / get_qrcode_status.
 	defaultBotType = "3"
 	// channelVersion is sent in base_info with every API request.
-	channelVersion = "weknora-1.0.0"
+	channelVersion = "gamelib-1.0.0"
 )
 
 var ilinkHTTPClient = secutils.NewSSRFSafeHTTPClient(secutils.SSRFSafeHTTPClientConfig{
@@ -108,7 +108,7 @@ func (a *Adapter) SendReply(ctx context.Context, incoming *im.IncomingMessage, r
 		"msg": map[string]interface{}{
 			"from_user_id":  "",
 			"to_user_id":    incoming.UserID,
-			"client_id":     fmt.Sprintf("weknora_%d", time.Now().UnixNano()),
+			"client_id":     fmt.Sprintf("gamelib_%d", time.Now().UnixNano()),
 			"message_type":  2, // BOT
 			"message_state": 2, // FINISH
 			"item_list": []map[string]interface{}{
@@ -184,7 +184,7 @@ func (a *Adapter) DownloadFile(ctx context.Context, msg *im.IncomingMessage) (io
 	}
 
 	// Read and decrypt with AES-128-ECB
-	encryptedData, err := io.ReadAll(resp.Body)
+	encryptedData, err := im.ReadIMAttachmentResponse(resp.Body)
 	resp.Body.Close()
 	if err != nil {
 		return nil, "", fmt.Errorf("read encrypted file: %w", err)
@@ -297,7 +297,10 @@ func (a *Adapter) ilinkPost(ctx context.Context, path string, payload interface{
 	}
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := im.ReadIMResponse(resp.Body)
+	if err != nil {
+		return fmt.Errorf("read ilink response: %w", err)
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("ilink api %s returned status %d: %s", path, resp.StatusCode, string(respBody))

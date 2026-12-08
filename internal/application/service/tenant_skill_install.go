@@ -16,16 +16,18 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/Tencent/WeKnora/internal/agent/skills"
-	"github.com/Tencent/WeKnora/internal/agent/tools"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/agent/skills"
+	"github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/application/service/sandboxalloc"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/sandbox/allocation"
+	"github.com/JORDYNing/KnowBase/internal/tracing/langfuse"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 const (
@@ -44,7 +46,7 @@ const (
 	// skillSeedArchivePath is the single remote write used to land a skill's
 	// files. Writing each file with MakeDir+WriteFile is two round trips per
 	// entry, which is why a 50-file skill crawled through "seeding 12/56".
-	skillSeedArchivePath = sandbox.SkillsImageRoot + "/.weknora-seed.tar"
+	skillSeedArchivePath = sandbox.SkillsImageRoot + "/.gamelib-seed.tar"
 
 	// skillInstallVerifyRounds bounds the installer conversation.
 	//
@@ -1304,7 +1306,7 @@ func describeExecFailure(res *sandbox.ExecuteResult) string {
 // installExecutor resolves the one executor every command of an install runs
 // through. It goes through the capability accessor rather than a bare type
 // assertion so a manager that cannot run install-mode shell reports no
-// capability instead of attempting the install on the WeKnora host.
+// capability instead of attempting the install on the Gamelib host.
 func installExecutor(mgr sandbox.Manager) (sandbox.SessionInstallShellExecutor, error) {
 	executor := sessionSandboxInstallShellExecutor(mgr)
 	if executor == nil {
@@ -1675,6 +1677,20 @@ func (s *TenantSkillService) startMaintenanceSession(
 	if sess == nil {
 		return nil, nil, fmt.Errorf("create %s session returned nil", operation)
 	}
+	if s.placer != nil {
+		if _, err := s.placer.Place(types.WithSandboxTenantID(ctx, tenantID), sandboxalloc.PlaceRequest{
+			SessionTenantID: tenantID, SessionID: sess.ID,
+			ConfigTenantID: tenantID, ConfigID: configID, Purpose: allocation.PurposeMaintenance,
+		}); err != nil {
+			// The row was created for this operation only and nothing has run
+			// in it; leaving it would keep a hidden, pinned session around.
+			if delErr := s.sessions.DeleteSession(context.WithoutCancel(ctx), sess.ID); delErr != nil {
+				logger.Warnf(ctx, "[skill] remove %s session %s after a failed placement: %v",
+					operation, sess.ID, delErr)
+			}
+			return nil, nil, fmt.Errorf("record %s sandbox placement: %w", operation, err)
+		}
+	}
 	return sess, mgr, nil
 }
 
@@ -1825,7 +1841,7 @@ func currentSnapshotID(cfgEntity *types.TenantSandboxConfigEntity) string {
 }
 
 func skillSnapshotNamePrefix(tenantID uint64, configID string) string {
-	return fmt.Sprintf("weknora-sk-t%d-%s", tenantID, compactConfigID(configID))
+	return fmt.Sprintf("gamelib-sk-t%d-%s", tenantID, compactConfigID(configID))
 }
 
 // nextSnapshotGeneration is one past both the live pointer and every ledger
@@ -1872,9 +1888,9 @@ func compactConfigID(id string) string {
 	return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(id), "-", ""))
 }
 
-// weknoraSkillSnapshotName pulls the weknora-sk-… token out of a provider
+// gamelibSkillSnapshotName pulls the gamelib-sk-… token out of a provider
 // listing. Cube and E2B echo it in Names; Docker embeds it in the image tag.
-func weknoraSkillSnapshotName(raw string) string {
+func gamelibSkillSnapshotName(raw string) string {
 	s := strings.TrimSpace(raw)
 	s = strings.TrimPrefix(s, "docker.io/")
 	if i := strings.LastIndex(s, "/"); i >= 0 {
@@ -1883,14 +1899,14 @@ func weknoraSkillSnapshotName(raw string) string {
 	if cut := strings.IndexByte(s, ':'); cut >= 0 {
 		s = s[:cut]
 	}
-	if strings.HasPrefix(s, "weknora-sk-") {
+	if strings.HasPrefix(s, "gamelib-sk-") {
 		return s
 	}
 	return ""
 }
 
 // snapshotsNotFromOtherConfig drops provider listings that already name a
-// different WeKnora config. Cube, E2B and Docker all ListSnapshots across the
+// different Gamelib config. Cube, E2B and Docker all ListSnapshots across the
 // whole account/daemon, so without this a reconcile of one config would treat
 // every other config's image as an extra, and an abandoned-build match could
 // bind to the wrong snapshot.
@@ -1917,17 +1933,17 @@ func snapshotBelongsToOtherConfig(snap sandbox.RemoteSnapshotRef, prefix string)
 	needle := prefix + "-g"
 	sawForeign := false
 	for _, candidate := range append([]string{snap.ID}, snap.Names...) {
-		name := weknoraSkillSnapshotName(candidate)
+		name := gamelibSkillSnapshotName(candidate)
 		if name == "" {
 			continue
 		}
 		if strings.HasPrefix(name, needle) {
 			return false
 		}
-		// New-format names are weknora-sk-t<tenant>-<config>-gN. Legacy
-		// weknora-sk-<short>-gN names are left alone so a row written before
+		// New-format names are gamelib-sk-t<tenant>-<config>-gN. Legacy
+		// gamelib-sk-<short>-gN names are left alone so a row written before
 		// the prefix existed can still be matched.
-		rest := strings.TrimPrefix(name, "weknora-sk-")
+		rest := strings.TrimPrefix(name, "gamelib-sk-")
 		if len(rest) > 1 && rest[0] == 't' && rest[1] >= '0' && rest[1] <= '9' {
 			sawForeign = true
 		}
@@ -1942,7 +1958,7 @@ func buildInstallPrompt(skillDir string, bundle *SkillBundle, tools map[string]s
 		skillMD = string(bundle.Files["SKILL.md"])
 		requirementsPath = sandbox.SkillRequirementsPath(bundle.Name)
 	}
-	return fmt.Sprintf(`Install this WeKnora skill into the sandbox image.
+	return fmt.Sprintf(`Install this Gamelib skill into the sandbox image.
 
 Skill directory: %s
 %s
@@ -1971,9 +1987,9 @@ Hard requirements:
   a value you invent would be stored as this workspace's real credential. If one environment
   variable is required, set required to true; if it is optional, set required to false. If the
   skill needs no environment variables, write {"env":[]}.
-  Do not declare WEKNORA_SKILL_DIR, WEKNORA_SKILL_OUTPUT_DIR, WEKNORA_SKILL_HISTORY_ROOT or
-  WEKNORA_SESSION_INPUT_DIR: the sandbox injects those. Other WEKNORA_* names the skill reads
-  (WEKNORA_API_KEY, WEKNORA_BASE_URL, WEKNORA_HOST, WEKNORA_TOKEN, WEKNORA_KB_ID) MUST be declared.
+  Do not declare GAMELIB_SKILL_DIR, GAMELIB_SKILL_OUTPUT_DIR, GAMELIB_SKILL_HISTORY_ROOT or
+  GAMELIB_SESSION_INPUT_DIR: the sandbox injects those. Other GAMELIB_* names the skill reads
+  (GAMELIB_API_KEY, GAMELIB_BASE_URL, GAMELIB_HOST, GAMELIB_TOKEN, GAMELIB_KB_ID) MUST be declared.
 
 On-demand / optional extras MUST be installed now. Every chat session starts
 from the image this install produces, and whatever a session installs dies with
@@ -2258,17 +2274,8 @@ func (s *TenantSkillService) resolveInstallerModel(
 	if err != nil {
 		return nil, fmt.Errorf("list models for installer: %w", err)
 	}
-	for _, model := range models {
-		if model != nil && model.Type == types.ModelTypeKnowledgeQA &&
-			model.Status == types.ModelStatusActive && model.IsDefault {
-			return s.models.GetChatModel(ctx, model.ID)
-		}
-	}
-	for _, model := range models {
-		if model != nil && model.Type == types.ModelTypeKnowledgeQA &&
-			model.Status == types.ModelStatusActive {
-			return s.models.GetChatModel(ctx, model.ID)
-		}
+	if model := types.PickChatModel(models, ""); model != nil {
+		return s.models.GetChatModel(ctx, model.ID)
 	}
 	return nil, fmt.Errorf("workspace %d has no active chat model for skill installer", tenantID)
 }
@@ -2523,8 +2530,8 @@ func (s *TenantSkillService) markConfigSandboxesStale(
 				configID, err)
 		} else if entity != nil && !entity.Config.RebuildsExistingOnSkillChange() {
 			logger.Infof(markCtx,
-				"[skill] config %s skill_rollout=%s; leaving live sandboxes on the previous image",
-				configID, types.SkillRolloutNewSession)
+				"[skill] config %s keeps existing sandboxes on the previous image after skill changes",
+				configID)
 			return
 		}
 	}

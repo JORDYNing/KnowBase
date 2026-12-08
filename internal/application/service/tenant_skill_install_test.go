@@ -20,17 +20,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/agent/tools"
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/models/asr"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/models/embedding"
-	"github.com/Tencent/WeKnora/internal/models/rerank"
-	"github.com/Tencent/WeKnora/internal/models/vlm"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/application/service/sandboxalloc"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/models/asr"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/models/embedding"
+	"github.com/JORDYNing/KnowBase/internal/models/rerank"
+	"github.com/JORDYNing/KnowBase/internal/models/vlm"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/sandbox/allocation"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
@@ -81,7 +83,7 @@ func TestRunInstallSucceedsOnDockerConfig(t *testing.T) {
 	fx.configRepo.entity.Config.SandboxType = "docker"
 	fx.configRepo.entity.Config.E2B = nil
 	fx.configRepo.entity.Config.Docker = &types.DockerSandboxConfig{
-		Image: "weknora/sandbox:base",
+		Image: "gamelib/sandbox:base",
 		Host:  "unix:///var/run/docker.sock",
 	}
 	fx.fingerprint = sandbox.SkillImageFingerprint("docker", "", "unix:///var/run/docker.sock")
@@ -91,7 +93,7 @@ func TestRunInstallSucceedsOnDockerConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, fx.events, "create-snapshot")
 	require.Equal(t, "snap-1", fx.configRepo.saved.Config.SkillImage.SnapshotID)
-	require.Equal(t, "weknora/sandbox:base", fx.configRepo.saved.Config.SkillImage.BaseTemplateID)
+	require.Equal(t, "gamelib/sandbox:base", fx.configRepo.saved.Config.SkillImage.BaseTemplateID)
 	require.Equal(t, fx.fingerprint, fx.configRepo.saved.Config.SkillImage.OwnerFingerprint)
 }
 
@@ -100,7 +102,7 @@ func TestSkillSnapshotBuildNameIncludesTenantAndFullConfig(t *testing.T) {
 	b := skillSnapshotBuildName(8, "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0001", 1, "11111111-2222-3333-4444-555555555555")
 	c := skillSnapshotBuildName(7, "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0002", 1, "11111111-2222-3333-4444-555555555555")
 	d := skillSnapshotBuildName(7, "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0001", 1, "aaaaaaaa-bbbb-cccc-dddd-eeeeffff0001")
-	require.Equal(t, "weknora-sk-t7-aaaaaaaabbbbccccddddeeeeffff0001-g1-11111111", a)
+	require.Equal(t, "gamelib-sk-t7-aaaaaaaabbbbccccddddeeeeffff0001-g1-11111111", a)
 	require.NotEqual(t, a, b, "the same config in another tenant must not share a tag")
 	require.NotEqual(t, a, c, "two configs must not share a tag")
 	require.NotEqual(t, a, d, "two builds of the same generation must not share a tag")
@@ -224,8 +226,10 @@ func TestSkillTreeVerifyCommandQuotesPaths(t *testing.T) {
 func TestVerifySkillTreeIssuesOneCommandRegardlessOfScriptCount(t *testing.T) {
 	fx := newInstallFixture(t)
 	files := map[string][]byte{"SKILL.md": []byte(validSkillMD)}
-	rels := []string{"run.sh", "scripts/a.py", "scripts/b.py",
-		"scripts/c.py", "scripts/d.py", "scripts/e.py"}
+	rels := []string{
+		"run.sh", "scripts/a.py", "scripts/b.py",
+		"scripts/c.py", "scripts/d.py", "scripts/e.py",
+	}
 	for _, rel := range rels {
 		files[rel] = []byte("pass\n")
 	}
@@ -607,11 +611,11 @@ func TestBuildInstallPromptAsksForADeclarationWithoutValues(t *testing.T) {
 	})
 
 	require.Contains(t, prompt, sandbox.SkillRequirementsPath(fx.bundle.Name))
-	require.Contains(t, prompt, ".weknora/requirements.json")
+	require.Contains(t, prompt, ".gamelib/requirements.json")
 	require.Contains(t, prompt, `{"env":[]}`)
 	require.Contains(t, prompt, "Never write any value",
 		"a value the model invents would be stored as the workspace credential")
-	require.Contains(t, prompt, "WEKNORA_API_KEY",
+	require.Contains(t, prompt, "GAMELIB_API_KEY",
 		"the installer must be told credential names are declarable, or it writes {\"env\":[]}")
 	require.Contains(t, prompt, "On-demand / optional extras MUST be installed now")
 	require.Contains(t, prompt, "uv venv --seed")
@@ -1901,15 +1905,37 @@ func TestStartMaintenanceSessionMarksAndScopesTheSession(t *testing.T) {
 	require.Equal(t, "Skill install", sess.Title)
 }
 
-const installSkillDir = "/opt/weknora/tenant/skills/pdf-tools"
+type failingPlacer struct{}
+
+func (failingPlacer) Place(context.Context, sandboxalloc.PlaceRequest) (allocation.Assignment, error) {
+	return allocation.Assignment{}, errors.New("db unavailable")
+}
+
+func (failingPlacer) Lookup(context.Context, string) (allocation.Assignment, bool, error) {
+	return allocation.Assignment{}, false, nil
+}
+
+// A placement failure aborts the operation and must not leave the hidden
+// maintenance session row behind.
+func TestStartMaintenanceSessionRemovesTheSessionWhenPlacementFails(t *testing.T) {
+	fx := newInstallFixture(t)
+	fx.svc.WithPlacer(failingPlacer{})
+	ctx := context.WithValue(ctxWithTenant(7), types.UserIDContextKey, "admin-1")
+
+	_, _, err := fx.svc.startMaintenanceSession(ctx, 7, "cfg-1", "install")
+	require.ErrorContains(t, err, "record install sandbox placement")
+	require.Equal(t, []string{"CreateSession", "DeleteSession"}, fx.sessionCalls)
+}
+
+const installSkillDir = "/opt/gamelib/tenant/skills/pdf-tools"
 
 // The install commands are asserted verbatim: an install runs as root with the
 // skills root writable, so "the command contained this substring" is not a
 // strong enough statement about what actually executes.
 const (
 	installPrepareCommand = "rm -rf " + installSkillDir +
-		" && mkdir -p /opt/weknora/tenant/skills " + installSkillDir +
-		" && chmod 755 /opt/weknora/tenant/skills " + installSkillDir
+		" && mkdir -p /opt/gamelib/tenant/skills " + installSkillDir +
+		" && chmod 755 /opt/gamelib/tenant/skills " + installSkillDir
 )
 
 // installPythonVerifyCommand is built from the same helper the install path
@@ -2292,6 +2318,13 @@ func (r *installConfigRepo) SetCordon(context.Context, uint64, string, time.Time
 	return nil
 }
 func (r *installConfigRepo) ClearCordon(context.Context, uint64, string) error { return nil }
+func (r *installConfigRepo) RefreshCordon(context.Context, uint64, string, time.Time, time.Time) error {
+	return nil
+}
+
+func (r *installConfigRepo) ClearCordonIf(context.Context, uint64, string, time.Time) error {
+	return nil
+}
 
 type installSkillRepo struct {
 	mu        sync.Mutex
@@ -3216,7 +3249,7 @@ func (e *installAgentEngine) Execute(
 	if e.fx.sandboxMgr.files == nil {
 		e.fx.sandboxMgr.files = map[string][]byte{}
 	}
-	reportPath := path.Join(e.fx.engineConfig.SkillInstallDir(), ".weknora", "install-report.json")
+	reportPath := path.Join(e.fx.engineConfig.SkillInstallDir(), ".gamelib", "install-report.json")
 	if _, exists := e.fx.sandboxMgr.files[reportPath]; !exists {
 		e.fx.sandboxMgr.files[reportPath] = []byte(`{"commands":[],"blockers":[]}`)
 	}
@@ -3225,6 +3258,16 @@ func (e *installAgentEngine) Execute(
 func (e *installAgentEngine) SetMemoryPrompt(string)                               {}
 func (e *installAgentEngine) SetSteerSink(sink types.SteerSink)                    { e.sink = sink }
 func (e *installAgentEngine) SetContextCheckpointSink(types.ContextCheckpointSink) {}
+
+func (e *installAgentEngine) EnableSuspension(json.RawMessage) {}
+
+func (e *installAgentEngine) SetRunMode(types.RunMode) {}
+
+func (e *installAgentEngine) Resume(context.Context, string, string, []chat.Message,
+	[]byte, *types.AgentPrompt,
+) (*types.AgentState, error) {
+	return nil, errors.New("not supported")
+}
 
 type installSessionService struct {
 	fx *installFixture
@@ -3254,6 +3297,12 @@ func (s *installSessionService) GetSessionByID(context.Context, uint64, string) 
 
 func (s *installSessionService) SetSessionOwnerID(context.Context, uint64, string, string) error {
 	return nil
+}
+
+func (s *installSessionService) ListEmbedVisitorSessions(
+	context.Context, uint64, string, string, int,
+) ([]*types.EmbedVisitorSessionItem, error) {
+	return nil, nil
 }
 
 func (s *installSessionService) GetSessionsByTenant(context.Context) ([]*types.Session, error) {
@@ -3382,7 +3431,9 @@ func (s *installModelService) GetChatModel(_ context.Context, modelID string) (c
 	}
 	return installChat{id: modelID}, nil
 }
+
 func (s *installModelService) GetVLMModel(context.Context, string) (vlm.VLM, error) { return nil, nil }
+
 func (s *installModelService) GetASRModel(context.Context, string) (asr.ASR, error) { return nil, nil }
 
 type installChat struct{ id string }
@@ -3435,6 +3486,7 @@ func (s installFileService) SaveBytes(_ context.Context, data []byte, _ uint64, 
 	}
 	return "file://bundle.zip", nil
 }
+
 func (s installFileService) GetFile(_ context.Context, ref string) (io.ReadCloser, error) {
 	if s.fx != nil {
 		s.fx.getFileCalls.Add(1)

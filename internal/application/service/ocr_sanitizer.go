@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/JORDYNing/KnowBase/internal/infrastructure/docparser"
 	htmltomd "github.com/JohannesKaufmann/html-to-markdown/v2"
-	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
 )
 
 var (

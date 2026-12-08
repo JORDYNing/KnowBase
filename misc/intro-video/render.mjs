@@ -20,7 +20,9 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
 page.on('pageerror', (e) => console.error('pageerror:', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.error('console:', m.text()); });
-await page.goto(pathToFileURL(join(here, 'index.html')).href);
+const sourceURL = pathToFileURL(join(here, 'index.html'));
+sourceURL.searchParams.set('t', '0'); // Disable preview autoplay for deterministic frames.
+await page.goto(sourceURL.href);
 await page.evaluate(() => document.fonts.ready);
 
 if (mode === 'stills') {
@@ -30,7 +32,7 @@ if (mode === 'stills') {
     await page.screenshot({ path: join(here, 'stills', `t${t.toFixed(2).padStart(7, '0')}.png`) });
   }
 } else if (mode === 'video') {
-  const out = rest[0] || join(here, 'weknora-intro.mp4');
+  const out = rest[0] || join(here, 'gamelib-intro.mp4');
   const dur = await page.evaluate(() => window.DUR);
   const ff = spawn('ffmpeg', ['-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
     '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out],

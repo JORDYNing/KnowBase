@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -144,7 +144,8 @@ func newWikiWriteGuardStore(t *testing.T, content string) (interfaces.WikiPageSe
 	require.NoError(t, db.AutoMigrate(&types.WikiFolder{}, &types.WikiPage{}, &types.WikiPageRevision{}))
 
 	ctx := context.Background()
-	svc := NewWikiPageService(repository.NewWikiPageRepository(db), nil, nil, nil, nil, nil)
+	svc := NewWikiPageService(repository.NewWikiPageRepository(db), nil, nil, nil, nil)
+	seedWikiTestKnowledgeBase(t, db, "kb-row-guard", 1)
 	page, err := svc.CreatePage(ctx, &types.WikiPage{
 		TenantID: 1, KnowledgeBaseID: "kb-row-guard", Slug: "entity/pmp",
 		Title: "PMP", PageType: types.WikiPageTypeEntity,
@@ -311,4 +312,46 @@ func TestUpdatePageWritesARewriteThatKeepsEveryRow(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, rewritten.Content, updated.Content)
 	require.Equal(t, page.Version+1, updated.Version)
+}
+
+func TestUpdatePageGuardsTablesWithOptionalOuterPipes(t *testing.T) {
+	standard := "| Name | Value |\n| --- | --- |\n| Alice | 1 |\n| Bob | 2 |\n"
+	optional := "Name | Value\n--- | ---\nAlice | 1\nBob | 2\n"
+	cases := []struct {
+		name      string
+		existing  string
+		rewritten string
+		refused   bool
+	}{
+		{"remove outer pipes", standard, optional, false},
+		{"add outer pipes", optional, standard, false},
+		{
+			"update value and retain rows", optional,
+			"Name | Value\n--- | ---\nAlice | 1\nBob | 20\n\nUpdated value.\n", false,
+		},
+		{"drop one optional-pipe row", optional, "Name | Value\n--- | ---\nAlice | 1\n", true},
+		{"drop optional-pipe table", optional, "No table remains.", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, page := newWikiWriteGuardStore(t, tc.existing)
+			ctx := types.WithWikiEditSource(context.Background(), types.WikiEditSourceAgent)
+			rewritten := *page
+			rewritten.Content = tc.rewritten
+			updated, err := svc.UpdatePage(ctx, &rewritten)
+			stored, readErr := svc.GetPageBySlug(ctx, page.KnowledgeBaseID, page.Slug)
+			require.NoError(t, readErr)
+			if tc.refused {
+				require.ErrorIs(t, err, ErrWikiWriteDroppedTableRows)
+				require.Nil(t, updated)
+				require.Equal(t, page.Content, stored.Content)
+				require.Equal(t, page.Version, stored.Version)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.rewritten, stored.Content)
+			require.Equal(t, page.Version+1, stored.Version)
+			require.Equal(t, types.WikiEditSourceAgent, stored.LastEditSource)
+		})
+	}
 }

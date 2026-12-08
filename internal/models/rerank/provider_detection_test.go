@@ -3,8 +3,8 @@ package rerank
 import (
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/models/providers"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/models/providers"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
 )
 
 // TestDetectByURLSeesVendorCatalog guards the blank import of

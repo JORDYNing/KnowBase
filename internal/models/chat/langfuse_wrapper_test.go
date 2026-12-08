@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 func TestBuildLangfuseGenerationOutput(t *testing.T) {
@@ -55,6 +55,17 @@ func TestBuildLangfuseMessagesReasoningContent(t *testing.T) {
 	}
 	if msgs[0]["reasoning_content"] != "chain of thought" {
 		t.Fatalf("reasoning_content = %v; want chain of thought", msgs[0]["reasoning_content"])
+	}
+}
+
+func TestBuildLangfuseMessagesRecordsImagesWithoutPayload(t *testing.T) {
+	dataURI := "data:image/png;base64," + strings.Repeat("A", 2048)
+	msgs := buildLangfuseMessages([]Message{
+		{Role: "user", Content: "look", Images: []string{dataURI, "https://example.com/a.png"}},
+	})
+	want := []string{"data:image/png (3 KB)", "https://example.com/a.png"}
+	if !reflect.DeepEqual(msgs[0]["images"], want) {
+		t.Fatalf("images = %#v; want %#v", msgs[0]["images"], want)
 	}
 }
 

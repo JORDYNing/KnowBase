@@ -9,9 +9,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 type fakeWikiPageService struct {
@@ -52,6 +52,12 @@ func (f *fakeWikiPageService) SearchPages(_ context.Context, kbID, query string,
 		return nil, err
 	}
 	return f.searchResults[kbID], nil
+}
+
+func (f *fakeWikiPageService) SearchPagesLiteral(
+	ctx context.Context, kbID, query string, limit int,
+) ([]*types.WikiPage, error) {
+	return f.SearchPages(ctx, kbID, query, limit)
 }
 
 func (f *fakeWikiPageService) resetCalls() {
@@ -477,7 +483,7 @@ func TestWikiSearchKeepsRegexDefaultWithLiteralFallback(t *testing.T) {
 		}
 	}
 	got := service.searchQueries["kb-1"]
-	want := []string{`stardust|skyvault`, `C\+\+ v1\.2`, `a\.b`, `^entity/.*`}
+	want := []string{`stardust|skyvault`, `C++ v1.2`, `a.b`, `^entity/.*`}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("backend patterns = %v, want %v", got, want)
 	}

@@ -2,7 +2,7 @@
 
 export type SessionGroupMode = 'none' | 'date'
 
-export const SESSION_GROUP_MODE_STORAGE_KEY = 'weknora:session-group-mode'
+export const SESSION_GROUP_MODE_STORAGE_KEY = 'gamelib:session-group-mode'
 export const DEFAULT_SESSION_GROUP_MODE: SessionGroupMode = 'none'
 
 /** Mirrors backend types.EmbedSessionMarkerPrefix */
@@ -16,6 +16,7 @@ export const API_EXTERNAL_USER_SESSION_OWNER_PREFIX = 'api_external_user:'
 
 export interface SessionForGrouping {
   id: string
+  kind?: '' | 'assistant'
   title?: string
   is_pinned?: boolean
   created_at?: string

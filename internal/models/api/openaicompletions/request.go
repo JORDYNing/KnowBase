@@ -1,6 +1,5 @@
 // Package openaicompletions implements the OpenAI Chat Completions wire
-// protocol. Every vendor-specific deviation is driven by
-// api.OpenAICompletionsSettings; this package contains no vendor names.
+// protocol, including compatibility metadata used by model gateways.
 package openaicompletions
 
 import (
@@ -8,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
 )
 
 // Config is everything the client needs, already resolved by the api.
@@ -112,8 +111,11 @@ func (c *Client) convertMessages(messages []api.Message) []wireMessage {
 		case len(msg.Images) > 0 && msg.Role == "user":
 			parts := make([]wirePart, 0, len(msg.Images)+1)
 			for _, img := range msg.Images {
+				// detail stays unset: omitempty drops it from the wire, OpenAI
+				// defaults to "auto" server-side, and strict OpenAI-compatible
+				// endpoints reject the explicit value (#3451).
 				parts = append(parts, wirePart{Type: "image_url", ImageURL: &wireImageURL{
-					URL: api.ResolveImageURLForLLM(img), Detail: "auto",
+					URL: api.ResolveImageURLForLLM(img),
 				}})
 			}
 			parts = append(parts, wirePart{Type: "text", Text: msg.Content})
@@ -143,7 +145,7 @@ func (c *Client) convertMessages(messages []api.Message) []wireMessage {
 					Type:     orDefault(tc.Type, "function"),
 					Function: wireFunctionCall{Name: tc.Function.Name, Arguments: tc.Function.Arguments},
 				}
-				for _, key := range s.ToolCallExtraFields {
+				for _, key := range toolCallExtraFields(s.ToolCallExtraFields) {
 					if raw, ok := tc.ProviderMetadata[key]; ok && len(raw) > 0 {
 						if wtc.extra == nil {
 							wtc.extra = map[string]json.RawMessage{}
@@ -177,7 +179,7 @@ func (c *Client) convertMessages(messages []api.Message) []wireMessage {
 }
 
 // contentParts flattens rich content to plain text for vendors that only
-// accept strings (WeKnora Cloud), otherwise returns the parts as-is.
+// accept strings (provider-specific APIs), otherwise returns the parts as-is.
 func (c *Client) contentParts(parts []wirePart) any {
 	if c.cfg.Settings.SupportsMultiContent {
 		return parts
@@ -198,9 +200,16 @@ const metadataReasoningDetails = "reasoning_details"
 // the encoded JSON is alphabetical, which keeps golden tests stable.
 func (c *Client) buildBody(messages []api.Message, opts *api.Options, stream bool) (map[string]any, error) {
 	s := c.cfg.Settings
+	wireMessages := c.convertMessages(messages)
+	if opts != nil && opts.RuntimeNotice != "" {
+		wireMessages = append(
+			wireMessages,
+			c.convertMessages([]api.Message{{Role: "system", Content: opts.RuntimeNotice}})...,
+		)
+	}
 	body := map[string]any{
 		"model":    c.cfg.Endpoint.Model,
-		"messages": c.convertMessages(messages),
+		"messages": wireMessages,
 	}
 	if stream {
 		body["stream"] = true
@@ -247,11 +256,7 @@ func (c *Client) buildBody(messages []api.Message, opts *api.Options, stream boo
 	}
 	c.applyThinking(body, opts, stream)
 
-	for k, v := range s.ExtraBody {
-		if _, exists := body[k]; !exists {
-			body[k] = v
-		}
-	}
+	api.MergeExtraBody(body, s.ExtraBody, opts != nil && opts.Isolated)
 	// These names are mutually exclusive, including when extra_body supplies
 	// one or both. Keep the protocol's configured field; an explicit caller
 	// budget already takes precedence over extra_body above.
@@ -272,11 +277,12 @@ func (c *Client) applySampling(body map[string]any, opts *api.Options) {
 	if !s.SupportsTemperature {
 		return
 	}
-	if s.FixedTemperature != nil {
+	if opts.Isolated {
+		body["temperature"] = 0.0
+	} else if s.FixedTemperature != nil {
 		body["temperature"] = *s.FixedTemperature
 		return
-	}
-	if opts.Temperature > 0 {
+	} else if opts.Temperature > 0 {
 		body["temperature"] = opts.Temperature
 	}
 	if opts.TopP > 0 {

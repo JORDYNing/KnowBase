@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/common/redislock"
+	"github.com/JORDYNing/KnowBase/internal/common/redislock"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
@@ -154,8 +154,8 @@ func TestRedisSessionSandboxBindingUsesHashTagAndNoTTL(t *testing.T) {
 	bindingKey := store.bindingKey(key)
 	lockKey := store.lockKey(key)
 
-	require.Equal(t, "weknora:sandbox:session:{test:42:session-a}:binding", bindingKey)
-	require.Equal(t, "weknora:sandbox:session:{test:42:session-a}:create-lock", lockKey)
+	require.Equal(t, "gamelib:sandbox:session:{test:42:session-a}:binding", bindingKey)
+	require.Equal(t, "gamelib:sandbox:session:{test:42:session-a}:create-lock", lockKey)
 
 	created, err := store.Create(context.Background(), key, validSessionSandboxBinding(key, "sandbox-a"))
 	require.NoError(t, err)
@@ -300,4 +300,24 @@ func TestRedisLifecycleLockAllowsDifferentKeys(t *testing.T) {
 	require.NoError(t, err)
 	close(releaseFirst)
 	require.NoError(t, <-firstDone)
+}
+
+func TestRedisUserMachineKeysShareOneHashTag(t *testing.T) {
+	store, _, mini := newRedisBindingTestStore(t)
+	ctx := context.Background()
+	key := userMachineKey()
+	created, err := store.Create(ctx, key, validUserBinding("sb-1"))
+	require.NoError(t, err)
+	require.True(t, created)
+
+	digest := testUserMachine().Digest(store.namespace)
+	require.True(t, mini.Exists("gamelib:sandbox:user:{"+digest+"}:binding"))
+
+	scoped := SessionSandboxKey{TenantID: 42, SessionID: userKeySessionID, User: testUserMachine()}
+	require.NoError(t, store.BeginTurn(ctx, scoped))
+	require.True(t, mini.Exists("gamelib:sandbox:user:{"+digest+"}:session:"+userKeySessionID+":turn"))
+
+	got, err := store.Get(ctx, key)
+	require.NoError(t, err)
+	require.Equal(t, "sb-1", got.SandboxID)
 }

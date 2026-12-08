@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	werrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	werrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // ReplaceKnowledgeFile swaps the source file of an existing file knowledge in
@@ -198,11 +198,16 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 		return nil, err
 	}
 
-	if existing.FilePath != newPath {
+	if existing.FilePath != newPath && existing.FilePath != "" {
 		oldFileSvc := s.resolveFileServiceForPath(cleanupCtx, kb, existing.FilePath)
-		if err := oldFileSvc.DeleteFile(cleanupCtx, existing.FilePath); err != nil {
-			logger.Warnf(ctx, "Failed to delete replaced file %s of knowledge %s: %v",
+		if bad, err := isUnresolvedFileService(oldFileSvc); bad {
+			logger.Warnf(ctx, "Failed to resolve backend for replaced file %s of knowledge %s: %v",
 				existing.FilePath, existing.ID, err)
+		} else if knowledgeResourceOwners(s.resourceCatalog, existing.ID).deletable(cleanupCtx, existing.FilePath) {
+			if err := oldFileSvc.DeleteFile(cleanupCtx, existing.FilePath); err != nil {
+				logger.Warnf(ctx, "Failed to delete replaced file %s of knowledge %s: %v",
+					existing.FilePath, existing.ID, err)
+			}
 		}
 	}
 	recordKBActivity(ctx, s.audit, existing.TenantID, existing.KnowledgeBaseID, types.AuditActionKnowledgeUpdated,

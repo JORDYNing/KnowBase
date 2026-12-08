@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>WeKnora Intro</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gamelib Intro</title>
 <style>
 :root{
   --ink:#101f38; --ink-deep:#0a1526; --soft:#40536f; --mute:#6d7d94;
@@ -15,8 +16,8 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:#000}
-body{font-family:var(--sans);-webkit-font-smoothing:antialiased}
-#stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:var(--paper2)}
+body{font-family:var(--sans);-webkit-font-smoothing:antialiased;display:flex;align-items:center;justify-content:center;width:100vw;height:100vh;height:100dvh;overflow:hidden}
+#stage{position:relative;flex:none;width:1920px;height:1080px;overflow:hidden;background:var(--paper2);transform-origin:center}
 .layer{position:absolute;inset:0}
 section{position:absolute;inset:0;display:none}
 .bgdark{background:radial-gradient(ellipse 80% 70% at 50% 45%,#152a4a 0%,#0a1526 60%,#070f1c 100%)}
@@ -295,7 +296,7 @@ svg.i{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:
 #s-outro .hd .h1{color:#f6f1e8;font-size:66px}
 #s-outro .hd .sub{color:#a9b6c9;font-size:25px;margin-top:18px}
 #s-outro .end{position:absolute;left:0;right:0;top:0;bottom:0}
-#s-outro .end img{position:absolute;left:50%;top:330px;width:760px;transform:translateX(-50%)}
+#s-outro .end img{filter:brightness(0) invert(1);position:absolute;left:50%;top:330px;width:760px;transform:translateX(-50%)}
 #s-outro .links{position:absolute;left:0;right:0;top:590px;display:flex;justify-content:center;gap:28px;font-size:30px;color:#f6f1e8;font-family:var(--mono)}
 #s-outro .links span.sep{color:rgba(255,255,255,.25)}
 #s-outro .fine{position:absolute;left:0;right:0;top:680px;text-align:center;font-family:var(--mono);font-size:19px;letter-spacing:.16em;color:var(--gold-l)}
@@ -316,9 +317,9 @@ svg.i{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:
   <!-- 2. logo -->
   <section id="s-logo">
     <div class="glow" id="glow"></div>
-    <img class="logo" id="bigLogo" src="assets/logo-dark.png">
+    <img class="logo" id="bigLogo" src="assets/logo.png">
     <div class="tag" id="tagline">Find answers. Put knowledge to work.</div>
-    <div class="meta eyebrow" id="logoMeta" style="color:var(--gold-l)">OPEN-SOURCE KNOWLEDGE FRAMEWORK · FROM TENCENT</div>
+    <div class="meta eyebrow" id="logoMeta" style="color:var(--gold-l)">GAMELIB · OPEN-SOURCE KNOWLEDGE FRAMEWORK</div>
   </section>
 
   <!-- 3. pillars -->
@@ -355,7 +356,7 @@ svg.i{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:
 
   <!-- 7. Browser -->
   <section id="s-browser" class="prod">
-    <div class="hdr"><div class="eyebrow">04 — LOCAL BROWSER</div><div class="h1">It can drive your own browser, too.</div><div class="sub">BrowserSkill connects WeKnora to the Chrome you already use. It opens pages, reads, clicks and fills forms, and you can pause or stop it anytime.</div></div>
+    <div class="hdr"><div class="eyebrow">04 — LOCAL BROWSER</div><div class="h1">It can drive your own browser, too.</div><div class="sub">BrowserSkill connects Gamelib to the Chrome you already use. It opens pages, reads, clicks and fills forms, and you can pause or stop it anytime.</div></div>
     <div class="vp" id="brVp"></div>
   </section>
 
@@ -371,7 +372,7 @@ svg.i{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:
     <svg id="ecoSvg" class="layer" viewBox="0 0 1920 1080" width="1920" height="1080"></svg>
     <div class="ecol" id="ecoL" style="left:150px"><div class="lab">DATA SOURCES</div></div>
     <div class="ecol" id="ecoR" style="left:1440px"><div class="lab">CHANNELS &amp; ACCESS</div></div>
-    <div class="hub" id="hub"><img src="assets/logo-light.png"><small>KNOWLEDGE · AGENTS · WIKI</small></div>
+    <div class="hub" id="hub"><img src="assets/logo.png"><small>KNOWLEDGE · AGENTS · WIKI</small></div>
     <div class="models" id="models"><span class="lab">MODELS</span></div>
   </section>
 
@@ -382,8 +383,8 @@ svg.i{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:
       <div class="termw"><div class="tbar"><i></i><i></i><i></i></div><pre id="termOut"></pre></div>
     </div>
     <div class="end" id="outB">
-      <img src="assets/logo-dark.png">
-      <div class="links"><span>github.com/Tencent/WeKnora</span><span class="sep">|</span><span>weknora.weixin.qq.com</span></div>
+      <img src="assets/logo.png">
+      <div class="links"><span>github.com/JORDYNing/KnowBase</span></div>
       <div class="fine">STAR IT · TRY IT · BUILD WITH IT</div>
     </div>
   </section>
@@ -455,10 +456,10 @@ const I=(k,cls='i')=>`<svg class="${cls}" viewBox="0 0 24 24">${IC[k]}</svg>`;
 /* ================= shared app chrome ================= */
 function sidebar(active,hist,activeHist){
   const navs=[['chat','New Chat'],['kb','Knowledge Base'],['art','Artifacts'],['agent','Agents'],['box','Toolbox'],['share','Shared Spaces']];
-  return `<div class="side"><div class="lg"><img src="assets/logo-light.png"><span>${I('search')}${I('panel')}</span></div>
+  return `<div class="side"><div class="lg"><img src="assets/logo.png"><span>${I('search')}${I('panel')}</span></div>
   ${navs.map(([k,l])=>`<div class="nav ${l===active?'on':''}">${I(k)}${l}</div>`).join('')}
   <div class="sec">Today</div>${hist.map((h,i)=>`<div class="hist ${i===activeHist?'on':''}">${h}</div>`).join('')}
-  <div class="me"><b>D</b><div>demo<small>demo@weknora.local</small></div></div></div>`;
+  <div class="me"><b>D</b><div>demo<small>demo@gamelib.local</small></div></div></div>`;
 }
 function wbar(url){return `<div class="wbar"><i></i><i></i><i></i><div class="url">${I('lock')}${url}</div></div>`}
 function inbox(id,model='deepseek-v3.2'){return `<div class="inbox"><div class="ph" id="${id}">Ask a question or describe a task…</div><div class="bar"><span class="pill">Smart Reasoning ${I('chevd')}</span>${I('clip')}${I('at')}<span class="send"><span class="pill">${model} ${I('chevd')}</span><i id="${id}S">${I('send')}</i></span></div></div>`}
@@ -561,13 +562,13 @@ $('skWin').innerHTML=wbar('localhost/platform/toolbox')+`<div class="app">${side
 /* ================= Browser scene ================= */
 $('brVp').innerHTML=`
 <div class="chrome" id="chrome">
- <div class="ctabs"><span class="dots"><i></i><i></i><i></i></span><div class="ctab" id="ctab"><span id="ctabT">Releases · Tencent/WeKnora</span></div></div>
- <div class="ctool"><span style="color:#888">←&nbsp;&nbsp;→&nbsp;&nbsp;↻</span><div class="omni">${I('lock')}<span id="omni">github.com/Tencent/WeKnora/releases</span></div></div>
+ <div class="ctabs"><span class="dots"><i></i><i></i><i></i></span><div class="ctab" id="ctab"><span id="ctabT">Releases · JORDYNing/KnowBase</span></div></div>
+ <div class="ctool"><span style="color:#888">←&nbsp;&nbsp;→&nbsp;&nbsp;↻</span><div class="omni">${I('lock')}<span id="omni">github.com/JORDYNing/KnowBase/releases</span></div></div>
  <div class="infobar" id="infobar">“BrowserSkill” started debugging this browser <span>Cancel</span></div>
- <div class="cpage" id="pgRepo"><div class="repo"><div class="rh">Tencent / <b>WeKnora</b></div>
+ <div class="cpage" id="pgRepo"><div class="repo"><div class="rh">JORDYNing / <b>KnowBase</b></div>
    <div class="rt"><span>Code</span><span>Issues</span><span>Pull requests</span><span class="on">Releases</span><span>Discussions</span></div>
-   <div class="rel"><div class="v">v0.8.2 <em>Latest</em></div><p>Released by the WeKnora maintainers</p>
-   <ul><li>Unified rerank across search APIs, with diagnostics</li><li>MinerU 4.0 V1 API for self-hosted MinerU</li><li>Local browser pairing for WeKnora Lite</li><li>RSS: reject oversized responses</li></ul></div></div></div>
+   <div class="rel"><div class="v">v0.8.2 <em>Latest</em></div><p>Released by the Gamelib maintainers</p>
+   <ul><li>Unified rerank across search APIs, with diagnostics</li><li>MinerU 4.0 V1 API for self-hosted MinerU</li><li>Local browser pairing for Gamelib Lite</li><li>RSS: reject oversized responses</li></ul></div></div></div>
  <div class="cpage" id="pgForm"><div class="hb">
    <label>Customer name: <span class="f" id="f0"></span></label>
    <label>Telephone: <span class="f" id="f1"></span></label>
@@ -581,9 +582,9 @@ $('brVp').innerHTML=`
  <div class="agentglow" id="aglow"></div>
  <svg class="cursor" id="cur" viewBox="0 0 24 24"><path d="M4 2l16 10-7 1.5L9.5 21z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
 </div>
-<div class="wkmini" id="wkmini"><div class="hd"><img src="assets/logo-light.png"><span>● Local browser</span></div>
+<div class="wkmini" id="wkmini"><div class="hd"><img src="assets/logo.png"><span>● Local browser</span></div>
  <div class="body">
-  <div class="umsg" id="brU"><div>Find the latest WeKnora release on GitHub, then fill in the httpbin order form with it. Don’t submit.</div></div>
+  <div class="umsg" id="brU"><div>Find the latest Gamelib release on GitHub, then fill in the httpbin order form with it. Don’t submit.</div></div>
   <div class="sum" id="brSum"></div>
   <div class="steps" id="brSteps"></div>
  </div>
@@ -591,7 +592,7 @@ $('brVp').innerHTML=`
   <div class="pb"><span class="live">Live</span><span class="btn">❚❚ Pause</span><span class="btn">■ End</span></div></div>
 </div>`;
 const BR_STEPS=[
- {i:'web',t:'Local browser · Open page',s:'github.com/Tencent/WeKnora/releases',at:1.0},
+ {i:'web',t:'Local browser · Open page',s:'github.com/JORDYNing/KnowBase/releases',at:1.0},
  {i:'fileq',t:'Local browser · Read page',at:2.0},
  {i:'bulb',t:'Latest release is v0.8.2. Opening the order form next.',at:3.0},
  {i:'web',t:'Local browser · Open page',s:'httpbin.org/forms/post',at:4.1},
@@ -641,7 +642,7 @@ $('wkWin').appendChild(docsEl);
 
 /* ================= Ecosystem ================= */
 const SRC=[['feishu.ico','Feishu / Lark'],['confluence.svg','Confluence'],['notion.ico','Notion'],['gitlab.png','GitLab'],['yuque.ico','Yuque'],['dingtalk.svg','DingTalk docs'],['ima.png','Tencent IMA'],['rss.svg','RSS']];
-const OUT=[['wecom.svg','WeCom'],['feishu.svg','Feishu'],['slack.svg','Slack'],['telegram.svg','Telegram'],['wechat-dialog.png','WeChat Dialog Platform'],['#widget','Website widget'],['mcp.svg','MCP for Cursor, Claude'],['#api','REST API & CLI']];
+const OUT=[['wecom.svg','WeCom'],['feishu.svg','Feishu'],['slack.svg','Slack'],['telegram.svg','Telegram'],['dingtalk.svg','DingTalk'],['#widget','Website widget'],['mcp.svg','MCP for Cursor, Claude'],['#api','REST API & CLI']];
 const MODELS=['openai.svg','deepseek-color.svg','qwen-color.svg','hunyuan-color.svg','gemini-color.svg','anthropic.svg','zhipu.svg','moonshot.svg','minimax.svg','volcengine.svg','ollama.svg','litellm.ico'];
 const eItem=([ic,l],p,i)=>`<div class="ei" id="${p}${i}">${ic[0]==='#'?`<span class="gi">${I(ic.slice(1))}</span>`:`<img src="${A(ic)}">`}${l}</div>`;
 $('ecoL').innerHTML+=SRC.map((x,i)=>eItem(x,'el',i)).join('');
@@ -696,7 +697,7 @@ function render(t){
   lt=sec('logo',t,S.logo,.4,.5);
   if(lt!==null){
     const g=$('glow');const gp=lin(lt,0,.5),gf=1-lin(lt,.4,1.6);g.style.opacity=Math.min(gp,gf);g.style.transform=`translate(-50%,-50%) scale(${1+lt*.6})`;
-    const lp=P(lt,.35,1.1);const L=$('bigLogo');L.style.opacity=lp;L.style.transform=`translateX(-50%) scale(${.92+.08*lp})`;L.style.filter=`blur(${(1-lp)*8}px)`;
+    const lp=P(lt,.35,1.1);const L=$('bigLogo');L.style.opacity=lp;L.style.transform=`translateX(-50%) scale(${.92+.08*lp})`;L.style.filter=`brightness(0) invert(1) blur(${(1-lp)*8}px)`;
     show($('tagline'),P(lt,1.5,.8),20);show($('logoMeta'),P(lt,2.1,.8),12);
   }
   /* 3 pillars */
@@ -784,11 +785,11 @@ function render(t){
     const onForm=L>=4.1;
     $('pgRepo').style.display=onForm?'none':'block';$('pgForm').style.display=onForm?'block':'none';
     $('pgRepo').style.opacity=P(L,1.1,.4);$('pgForm').style.opacity=P(L,4.1,.4);
-    setHTML($('omni'),onForm?'httpbin.org/forms/post':'github.com/Tencent/WeKnora/releases');
-    setHTML($('ctabT'),onForm?'httpbin.org/forms/post':'Releases · Tencent/WeKnora');
+    setHTML($('omni'),onForm?'httpbin.org/forms/post':'github.com/JORDYNing/KnowBase/releases');
+    setHTML($('ctabT'),onForm?'httpbin.org/forms/post':'Releases · JORDYNing/KnowBase');
     setHTML($('prevHost'),onForm?'httpbin.org':'github.com');
     // form fill schedule
-    const F=[['f0','WeKnora Demo',5.0],['f1','13800000000',5.8],['f2','demo@weknora.local',6.5],['r1',null,7.4],['c0',null,7.9],['c1',null,8.3],['f3','18:30',8.8],['f4','Include WeKnora v0.8.2',9.4]];
+    const F=[['f0','Gamelib Demo',5.0],['f1','13800000000',5.8],['f2','demo@gamelib.local',6.5],['r1',null,7.4],['c0',null,7.9],['c1',null,8.3],['f3','18:30',8.8],['f4','Include Gamelib v0.8.2',9.4]];
     // positions of targets in chrome coords
     const POS={f0:[300,176],f1:[270,220],f2:[320,264],r1:[190,334],c0:[92,400],c1:[190,400],f3:[330,448],f4:[160,500]};
     F.forEach(([id,val,a],k)=>{const el=$(id);if(val!==null){const nxt=k+1<F.length?F[k+1][2]:99;el.textContent=typed(val,L,a+.2,26);el.classList.toggle('act',L>=a&&L<nxt)}else el.classList.toggle('on',L>=a+.15)});
@@ -846,7 +847,7 @@ function render(t){
     const A=$('outA');const ao=1-lin(lt,6.4,7.0);A.style.opacity=ao;
     const hd=A.querySelector('.hd').children;show(hd[0],P(lt,.3,.6),10);show(hd[1],P(lt,.45,.7),16);show(hd[2],P(lt,.7,.7),12);
     const tw=A.querySelector('.termw');const tp=P(lt,.9,.8);tw.style.opacity=tp;tw.style.transform=`translateY(${(1-tp)*40}px)`;
-    const L1='git clone https://github.com/Tencent/WeKnora.git',L2='cd WeKnora && cp .env.example .env',L3='docker compose up -d';
+    const L1='git clone https://github.com/JORDYNing/KnowBase.git',L2='cd KnowBase && cp .env.example .env',L3='docker compose up -d';
     const a1=1.5,a2=a1+L1.length/40+.3,a3=a2+L2.length/40+.3,a4=a3+L3.length/40+.4;
     let o=`<span class="p">$</span> ${typed(L1,lt,a1,40)}`;
     if(lt>a2-.1)o+=`\n<span class="p">$</span> ${typed(L2,lt,a2,40)}`;
@@ -862,10 +863,21 @@ function render(t){
   } else $('stage').style.filter='';
 }
 window.render=render;window.DUR=DUR;
+function fitStage(){
+  $('stage').style.transform=`scale(${Math.min(innerWidth/1920,innerHeight/1080)})`;
+}
+addEventListener('resize',fitStage);
+fitStage();
 const q=new URLSearchParams(location.search);
-if(q.has('t'))render(parseFloat(q.get('t')));
-else if(q.has('play')){const st=performance.now()-parseFloat(q.get('play')||0)*1000;(function f(){render(((performance.now()-st)/1000)%DUR);requestAnimationFrame(f)})()}
-else render(0);
+function timeParam(name){
+  const value=parseFloat(q.get(name));
+  return Number.isFinite(value)&&value>=0?value:0;
+}
+if(q.has('t'))render(Math.min(timeParam('t'),DUR));
+else{
+  const st=performance.now()-(timeParam('play')%DUR)*1000;
+  (function play(){render(((performance.now()-st)/1000)%DUR);requestAnimationFrame(play)})();
+}
 </script>
 </body>
 </html>

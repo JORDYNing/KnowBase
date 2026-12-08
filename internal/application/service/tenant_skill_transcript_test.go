@@ -8,9 +8,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // transcriptStreams records what the installer projects onto the replayable
@@ -72,6 +72,8 @@ func (s *transcriptStreams) GetLiveRun(context.Context, string) (string, string,
 func (s *transcriptStreams) ClearLiveRun(context.Context, string, string) error {
 	return nil
 }
+
+func (s *transcriptStreams) ResetEvents(context.Context, string, string) error { return nil }
 
 func (s *transcriptStreams) types() []types.ResponseType {
 	out := make([]types.ResponseType, 0, len(s.events))

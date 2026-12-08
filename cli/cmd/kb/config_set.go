@@ -7,9 +7,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/output"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 type ConfigSetOptions struct {
@@ -28,7 +29,7 @@ type ConfigSetService interface {
 }
 
 // newKBModelWriteCmd builds the `kb config set` model-binding write command.
-// head is the argv prefix used for the risk action and retry_argv (weknora kb
+// head is the argv prefix used for the risk action and retry_argv (gamelib kb
 // config set).
 func newKBModelWriteCmd(f *cmdutil.Factory, use string, head []string) *cobra.Command {
 	opts := &ConfigSetOptions{}
@@ -39,7 +40,7 @@ func newKBModelWriteCmd(f *cmdutil.Factory, use string, head []string) *cobra.Co
 		Long: `Bind already-registered models to a knowledge base so it can embed, retrieve,
 and generate. Both --chat-model (LLM, used for generation/summary) and
 --embedding-model (used for retrieval) are required; register models first with
-'weknora model create' and discover ids with 'weknora model list'.
+'gamelib model create' and discover ids with 'gamelib model list'.
 
 High-risk write: changing a KB's embedding model affects how its content is
 indexed and searched (the server refuses to CHANGE it once the KB has
@@ -87,16 +88,16 @@ applying the change.`,
 			return runConfigSet(c.Context(), opts, fopts, cli, kbID)
 		},
 	}
-	cmd.Flags().StringVar(&opts.ChatModel, "chat-model", "", "Chat / LLM model id or name for generation & summary (required) — see `weknora model list`")
-	cmd.Flags().StringVar(&opts.EmbeddingModel, "embedding-model", "", "Embedding model id or name for retrieval (required) — see `weknora model list`")
+	cmd.Flags().StringVar(&opts.ChatModel, "chat-model", "", "Chat / LLM model id or name for generation & summary (required) — see `gamelib model list`")
+	cmd.Flags().StringVar(&opts.EmbeddingModel, "embedding-model", "", "Embedding model id or name for retrieval (required) — see `gamelib model list`")
 	cmdutil.AddFormatFlag(cmd, kbConfigFields...)
 	cmdutil.AddDryRunFlag(cmd, &opts.DryRun)
 	cmdutil.SetRisk(cmd, action)
 	cmdutil.SetAgentHelp(cmd, cmdutil.AgentHelp{
-		UsedFor:       "bind models to a KB so it becomes retrieval-ready. --chat-model and --embedding-model are required and accept a model id or name; discover them with `weknora model list`. Read the result back with `weknora kb config`.",
+		UsedFor:       "bind models to a KB so it becomes retrieval-ready. --chat-model and --embedding-model are required and accept a model id or name; discover them with `gamelib model list`. Read the result back with `gamelib kb config`.",
 		RequiredFlags: []string{"<kb-id> (positional)", "--chat-model", "--embedding-model"},
 		Examples: []string{
-			"weknora kb config set kb_abc --chat-model model_llm --embedding-model model_emb -y",
+			"gamelib kb config set kb_abc --chat-model model_llm --embedding-model model_emb -y",
 		},
 		Output: "envelope.data is the resulting secret-free config view {retrieval_ready, embedding, llm, rerank, multimodal}",
 		Warnings: []string{
@@ -121,7 +122,7 @@ func validateConfigSetFlags(opts *ConfigSetOptions) error {
 	return &cmdutil.Error{
 		Code:    cmdutil.CodeInputMissingFlag,
 		Message: "kb config set requires " + strings.Join(missing, " and "),
-		Hint:    "discover model ids with `weknora model list` (or register one with `weknora model create`), then pass --chat-model <id> --embedding-model <id>",
+		Hint:    "discover model ids with `gamelib model list` (or register one with `gamelib model create`), then pass --chat-model <id> --embedding-model <id>",
 	}
 }
 
@@ -139,8 +140,10 @@ func runConfigSet(ctx context.Context, opts *ConfigSetOptions, fopts *cmdutil.Fo
 	// Re-read the server's resulting state (secret-free view) so the envelope
 	// reflects what stuck — the same shape `kb config` returns.
 	result, err := svc.GetInitializationConfig(ctx, kbID)
+	var meta *output.Meta
 	if err != nil || result == nil {
-		// The write succeeded; surface what we applied if the read-back failed.
+		// The write succeeded. Distinguish requested IDs from verified model names.
+		meta = &output.Meta{Hint: "Configuration saved; read-back unavailable. Showing submitted model IDs."}
 		result = &sdk.KBModelConfigView{
 			RetrievalReady: opts.EmbeddingModel != "",
 			Embedding:      sdk.ModelSlotView{Configured: opts.EmbeddingModel != "", ModelName: opts.EmbeddingModel},
@@ -148,7 +151,12 @@ func runConfigSet(ctx context.Context, opts *ConfigSetOptions, fopts *cmdutil.Fo
 		}
 	}
 	if fopts.WantsJSON() {
-		return fopts.Emit(iostreams.IO.Out, result, nil)
+		return fopts.Emit(iostreams.IO.Out, result, meta)
+	}
+	if meta != nil {
+		if _, err := fmt.Fprintln(iostreams.IO.Err, meta.Hint); err != nil {
+			return cmdutil.Wrapf(cmdutil.CodeLocalFileIO, err, "configuration saved; writing read-back warning failed")
+		}
 	}
 	fmt.Fprintf(iostreams.IO.Out, "✓ Configured knowledge base %s (chat: %s, embedding: %s)\n",
 		kbID, orUnset(result.LLM.ModelName), orUnset(result.Embedding.ModelName))

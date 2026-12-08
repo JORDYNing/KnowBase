@@ -11,23 +11,25 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/internal/middleware"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/middleware"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 type stubMCPToolApprovalService struct {
 	interfaces.MCPToolApprovalService
 	requireApproval *bool
 	enabled         *bool
+	risk            *string
 	err             error
 }
 
 func (s *stubMCPToolApprovalService) SetPolicy(
-	_ context.Context, _ uint64, _, _ string, requireApproval, enabled *bool,
+	_ context.Context, _ uint64, _, _ string, patch types.MCPToolPolicyPatch,
 ) error {
-	s.requireApproval = requireApproval
-	s.enabled = enabled
+	s.requireApproval = patch.RequireApproval
+	s.enabled = patch.Enabled
+	s.risk = patch.Risk
 	return s.err
 }
 

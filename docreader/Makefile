@@ -1,9 +1,9 @@
-.PHONY: proto build run docker-build docker-run clean
+.PHONY: proto build run clean
 
 # 生成 protobuf 代码
 proto:
 	@echo "Generating protobuf code..."
-	@sh ./scripts/generate_proto.sh
+	@./scripts/generate_proto.sh
 
 # 构建 Go 客户端
 build:

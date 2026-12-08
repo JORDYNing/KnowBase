@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/config"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/config"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // fakeListSvc captures the request args and returns canned responses.
@@ -38,7 +38,7 @@ func (f *fakeListSvc) ListKnowledgeWithFilter(_ context.Context, kbID string, pa
 }
 
 // chdirIsolated parks cwd in a fresh tempdir so Factory.ResolveKB doesn't pick
-// up a stray .weknora/project.yaml from the repo. Also clears WEKNORA_KB_ID
+// up a stray .gamelib/project.yaml from the repo. Also clears GAMELIB_KB_ID
 // for the duration of the test.
 func chdirIsolated(t *testing.T) {
 	t.Helper()
@@ -46,14 +46,17 @@ func chdirIsolated(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.Chdir(t.TempDir()))
 	t.Cleanup(func() { _ = os.Chdir(prev) })
-	t.Setenv("WEKNORA_KB_ID", "")
+	t.Setenv("GAMELIB_KB_ID", "")
 }
 
 func TestList_Success_Text(t *testing.T) {
 	out, _ := iostreams.SetForTest(t)
 	now := time.Now()
 	items := []sdk.Knowledge{
-		{ID: "doc1", FileName: "alpha.pdf", FileSize: 2048, ParseStatus: "completed", UpdatedAt: now.Add(-1 * time.Hour)},
+		{
+			ID: "doc1", FolderPath: "retail", FileName: "alpha.pdf",
+			FileSize: 2048, ParseStatus: "completed", UpdatedAt: now.Add(-time.Hour),
+		},
 		{ID: "doc2", FileName: "beta.md", FileSize: 0, ParseStatus: "pending", UpdatedAt: now.Add(-2 * 24 * time.Hour)},
 	}
 	svc := &fakeListSvc{items: items, total: 2}
@@ -66,7 +69,10 @@ func TestList_Success_Text(t *testing.T) {
 	assert.Equal(t, sdk.KnowledgeListFilter{}, svc.got.filter, "no flags ⇒ empty filter")
 
 	got := out.String()
-	for _, want := range []string{"ID", "NAME", "STATUS", "SIZE", "UPDATED", "doc1", "alpha.pdf", "completed", "2.0KB", "doc2", "beta.md", "pending"} {
+	for _, want := range []string{
+		"ID", "NAME", "STATUS", "SIZE", "UPDATED", "doc1", "retail/alpha.pdf",
+		"completed", "2.0KB", "doc2", "beta.md", "pending",
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q in:\n%s", want, got)
 		}
@@ -127,7 +133,7 @@ func TestList_HTTPError_500(t *testing.T) {
 
 // TestList_KBIDRequired drives the cobra layer to verify Factory.ResolveKB's
 // "no source supplied" path bubbles up as CodeKBIDRequired. Isolates cwd so
-// no project.yaml sneaks in, and clears WEKNORA_KB_ID.
+// no project.yaml sneaks in, and clears GAMELIB_KB_ID.
 func TestList_KBIDRequired(t *testing.T) {
 	chdirIsolated(t)
 	_, _ = iostreams.SetForTest(t)
@@ -230,9 +236,9 @@ func TestList_StatusFilter_ForwardedToSDK(t *testing.T) {
 	chdirIsolated(t)
 	_, _ = iostreams.SetForTest(t)
 	svc := &fakeListSvc{}
-	opts := &ListOptions{PageSize: 20, Limit: 30, Status: "failed"}
+	opts := &ListOptions{PageSize: 20, Limit: 30, Status: "draft"}
 	require.NoError(t, runList(context.Background(), opts, &cmdutil.FormatOptions{Mode: cmdutil.FormatText}, svc, "kb_xxx"))
-	assert.Equal(t, "failed", svc.got.filter.ParseStatus,
+	assert.Equal(t, "draft", svc.got.filter.ParseStatus,
 		"--status must be forwarded as filter.ParseStatus for server-side filtering")
 }
 
@@ -495,4 +501,16 @@ func TestList_AllFiltersCombined(t *testing.T) {
 	assert.Equal(t, "tag_42", f.TagID)
 	assert.False(t, f.StartTime.IsZero())
 	assert.False(t, f.EndTime.IsZero())
+}
+
+func TestListFolderScopes(t *testing.T) {
+	_, _ = iostreams.SetForTest(t)
+	for _, folder := range []string{"", "retail"} {
+		svc := &fakeListSvc{}
+		opts := &ListOptions{PageSize: 10, Limit: 30, FolderPath: &folder}
+		format := &cmdutil.FormatOptions{Mode: cmdutil.FormatJSON}
+		require.NoError(t, runList(context.Background(), opts, format, svc, "kb"))
+		require.NotNil(t, svc.got.filter.FolderPath)
+		assert.Equal(t, folder, *svc.got.filter.FolderPath)
+	}
 }

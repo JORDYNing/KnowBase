@@ -124,9 +124,8 @@
       </div>
     </div>
 
-    <!-- Left Showcase Section -->
-    <div class="showcase-section">
-      <div class="showcase-content">
+    <div class="login-main">
+      <div class="showcase-intro">
         <p class="showcase-subtitle">{{ $t('platform.subtitle') }}</p>
         <p class="showcase-description">{{ $t('platform.description') }}</p>
 
@@ -136,187 +135,43 @@
           <span class="tag">{{ $t('platform.wiki') }}</span>
           <span class="tag">{{ $t('platform.hybridSearch') }}</span>
         </div>
-
-        <!-- Swiper Carousel -->
-        <div class="carousel-container">
-          <swiper :modules="modules" :slides-per-view="1" :loop="true" :autoplay="{
-            delay: 4000,
-            disableOnInteraction: false,
-          }" :effect="'fade'" :fade-effect="{ crossFade: true }"
-            :pagination="{ clickable: true, dynamicBullets: false }" :speed="800" class="screenshot-swiper">
-            <swiper-slide v-for="(slide, index) in slides" :key="index">
-              <div class="slide-content">
-                <img :src="slide.image" :alt="slide.title" class="slide-image" />
-              </div>
-            </swiper-slide>
-          </swiper>
-        </div>
       </div>
-    </div>
 
-    <!-- Right Form Section -->
-    <div class="form-section">
-      <div class="form-panel">
-        <!-- Login Card -->
-        <div class="form-card" v-if="!isRegisterMode">
-          <!-- 登录已有账号时保留邀请上下文。 -->
-          <div v-if="inviteLookup" class="invite-banner">
-            <t-icon name="link" class="invite-banner__icon" />
-            <div class="invite-banner__text">
-              <div class="invite-banner__title">
-                {{ $t('inviteRegister.bannerTitle', { tenant: inviteLookup.tenant_name || '' }) }}
-              </div>
-              <div class="invite-banner__hint">
-                {{ $t('inviteRegister.bannerHintLogin') }}
-              </div>
+      <div class="carousel-container">
+        <swiper :modules="modules" :slides-per-view="1" :loop="true" :autoplay="{
+          delay: 4000,
+          disableOnInteraction: false,
+        }" :effect="'fade'" :fade-effect="{ crossFade: true }"
+          :pagination="{ clickable: true, dynamicBullets: false }" :speed="800" class="screenshot-swiper">
+          <swiper-slide v-for="(slide, index) in slides" :key="index">
+            <div class="slide-content">
+              <img :src="slide.image" :alt="slide.title" class="slide-image" />
             </div>
-          </div>
-          <div v-else-if="inviteLookupError" class="invite-banner invite-banner--error">
-            {{ inviteLookupError }}
-          </div>
-          <div class="form-header">
-            <h2 class="form-title">{{ $t('auth.login') }}</h2>
-            <p class="form-welcome">{{ $t('auth.subtitle') }}</p>
-            <p v-if="registrationEnabled" class="form-hint">{{ $t('auth.loginHint') }}</p>
-          </div>
+          </swiper-slide>
+        </swiper>
+      </div>
 
-          <div class="form-content">
-            <t-form ref="formRef" :data="formData" :rules="formRules" @submit="handleLogin" layout="vertical"
-              label-align="top">
-              <t-form-item :label="$t('auth.email')" name="email">
-                <t-input v-model="formData.email" :placeholder="$t('auth.emailPlaceholder')" type="text"
-                  autocomplete="email" size="large" :disabled="loading" />
-              </t-form-item>
-
-              <t-form-item :label="$t('auth.password')" name="password">
-                <t-input v-model="formData.password" :placeholder="$t('auth.passwordPlaceholder')" type="password"
-                  autocomplete="current-password" size="large" :disabled="loading" @enter="handleLogin" />
-              </t-form-item>
-
-              <t-button type="submit" theme="primary" size="large" block :loading="loading" class="submit-button">
-                {{ loading ? $t('auth.loggingIn') : $t('auth.login') }}
-              </t-button>
-
-              <div class="register-cta" v-if="registrationEnabled">
-                <div class="register-cta__divider">
-                  <span>{{ $t('auth.firstTime') }}</span>
-                </div>
-                <t-button theme="default" variant="outline" size="large" block class="register-cta__button"
-                  :disabled="loading" @click="toggleMode">
-                  {{ $t('auth.createAccount') }}
+      <div class="form-section">
+        <div class="form-panel">
+          <section class="form-card" aria-labelledby="login-title">
+            <div class="form-header">
+              <h2 id="login-title" class="form-title">{{ $t('auth.login') }}</h2>
+              <p class="form-welcome">{{ $t('teamAccess.loginDescription') }}</p>
+            </div>
+            <div class="form-content">
+              <t-loading v-if="configLoading" size="small" :text="$t('common.loading')" />
+              <template v-else>
+                <t-button v-if="feishuEnabled" theme="primary" size="large" block :loading="feishuLoading"
+                  class="oidc-button feishu-button" @click="handleFeishuLogin">
+                  {{ feishuLoading ? $t('auth.redirectingToFeishu') : $t('auth.feishuLogin') }}
                 </t-button>
-              </div>
-
-              <div v-if="oidcEnabled || feishuEnabled" class="oidc-divider">
-                <span>{{ $t('auth.orContinueWith') }}</span>
-              </div>
-
-              <t-button v-if="oidcEnabled" theme="default" size="large" block :loading="oidcLoading" :disabled="loading || feishuLoading"
-                class="oidc-button" @click="handleOIDCLogin">
-                {{ oidcLoading ? $t('auth.redirectingToOIDC') : oidcLoginText }}
-              </t-button>
-
-              <t-button v-if="feishuEnabled" theme="default" size="large" block :loading="feishuLoading" :disabled="loading || oidcLoading"
-                class="oidc-button feishu-button" @click="handleFeishuLogin">
-                {{ feishuLoading ? $t('auth.redirectingToFeishu') : $t('auth.feishuLogin') }}
-              </t-button>
-            </t-form>
-
-            <!-- Features list -->
-            <div class="login-features">
-              <div class="feature-item">
-                <span class="feature-icon">✓</span>
-                <span class="feature-text">{{ $t('platform.multimodalParsing') }}</span>
-              </div>
-              <div class="feature-item">
-                <span class="feature-icon">✓</span>
-                <span class="feature-text">{{ $t('platform.hybridSearchEngine') }}</span>
-              </div>
-              <div class="feature-item">
-                <span class="feature-icon">✓</span>
-                <span class="feature-text">{{ $t('platform.ragQandA') }}</span>
-              </div>
+                <t-alert v-else theme="warning" :message="$t('teamAccess.loginUnavailable')">
+                  <template #operation><t-button variant="text" @click="loadFeishuConfig">{{ $t('teamAccess.refresh') }}</t-button></template>
+                </t-alert>
+              </template>
+              <p class="form-hint">{{ $t('teamAccess.loginHint') }}</p>
             </div>
-          </div>
-        </div>
-
-        <!-- Registration must be allowed for this mode and invitation. -->
-        <div class="form-card" v-if="isRegisterMode && registrationEnabled">
-          <!-- Share-link banner: shown only when ?token= resolved to a
-               real invitation row. Sits above the form header so the
-               invitee instantly sees who invited them and into which
-               workspace, without bumping the existing register UX. -->
-          <div v-if="inviteLookup" class="invite-banner">
-            <t-icon name="link" class="invite-banner__icon" />
-            <div class="invite-banner__text">
-              <div class="invite-banner__title">
-                {{ $t('inviteRegister.bannerTitle', { tenant: inviteLookup.tenant_name || '' }) }}
-              </div>
-              <div class="invite-banner__hint">
-                {{ $t('inviteRegister.bannerHint') }}
-              </div>
-            </div>
-          </div>
-          <div v-else-if="inviteLookupError" class="invite-banner invite-banner--error">
-            {{ inviteLookupError }}
-          </div>
-          <div class="form-header">
-            <h2 class="form-title">{{ $t('auth.createAccount') }}</h2>
-            <p class="form-subtitle">{{ $t('auth.registerSubtitle') }}</p>
-          </div>
-
-          <div class="form-content">
-            <t-form ref="registerFormRef" :data="registerData" :rules="registerRules" @submit="handleRegister"
-              layout="vertical" label-align="top">
-              <t-form-item :label="$t('auth.username')" name="username">
-                <t-input v-model="registerData.username" :placeholder="$t('auth.usernamePlaceholder')" size="large"
-                  :disabled="loading" />
-              </t-form-item>
-
-              <t-form-item :label="$t('auth.email')" name="email">
-                <t-input v-model="registerData.email" :placeholder="$t('auth.emailPlaceholder')" type="text"
-                  autocomplete="email" size="large" :disabled="loading" />
-              </t-form-item>
-
-              <t-form-item :label="$t('auth.password')" name="password">
-                <t-input v-model="registerData.password" :placeholder="$t('auth.passwordPlaceholder')" type="password"
-                  autocomplete="new-password" size="large" :disabled="loading" />
-              </t-form-item>
-
-              <t-form-item :label="$t('auth.confirmPassword')" name="confirmPassword">
-                <t-input v-model="registerData.confirmPassword" :placeholder="$t('auth.confirmPasswordPlaceholder')"
-                  type="password" autocomplete="new-password" size="large" :disabled="loading"
-                  @enter="handleRegister" />
-              </t-form-item>
-
-              <t-button type="submit" theme="primary" size="large" block :loading="loading" class="submit-button">
-                {{ loading ? $t('auth.registering') : $t('auth.register') }}
-              </t-button>
-            </t-form>
-
-            <div class="form-footer">
-              <span>{{ $t('auth.haveAccount') }}</span>
-              <a href="#" @click.prevent="toggleMode" class="link-button">
-                {{ $t('auth.backToLogin') }}
-              </a>
-            </div>
-
-            <!-- Features list for register -->
-            <div class="login-features">
-              <div class="feature-item">
-                <span class="feature-icon">✓</span>
-                <span class="feature-text">{{ $t('platform.independentTenant') }}</span>
-              </div>
-              <div class="feature-item">
-                <span class="feature-icon">✓</span>
-                <span class="feature-text">{{ $t('platform.fullApiAccess') }}</span>
-              </div>
-              <div class="feature-item">
-                <span class="feature-icon">✓</span>
-                <span class="feature-text">{{ $t('platform.knowledgeBaseManagement') }}</span>
-              </div>
-            </div>
-          </div>
+          </section>
         </div>
       </div>
     </div>
@@ -324,532 +179,104 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, nextTick, onMounted, onBeforeUnmount, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { useRoleLabel } from '@/composables/useRoleLabel'
-import { notifyLoginSuccess } from '@/utils/loginNotify'
-import { canRegister } from './registrationPolicy'
-import { newPasswordRules } from '@/utils/passwordPolicy'
+import { useI18n } from 'vue-i18n'
+import { setI18nLanguage } from '@/i18n'
+import { getFeishuConfig } from '@/api/auth'
+import { useAuthStore } from '@/stores/auth'
+import { claimFeishuAutoLogin, feishuLoginURL, hasFeishuCallback, markFeishuLoginAttempted } from '@/utils/feishuAutoLogin'
 import { Swiper, SwiperSlide } from 'swiper/vue'
 import { Autoplay, EffectFade, Pagination } from 'swiper/modules'
 import 'swiper/css'
 import 'swiper/css/effect-fade'
 import 'swiper/css/pagination'
-import {
-  login,
-  register,
-  getOIDCAuthorizationURL,
-  getOIDCConfig,
-  getFeishuConfig,
-  autoSetup,
-  getAuthConfig,
-  userInfoFromApi,
-  getInvitationByToken,
-  registerByInvite,
-  type InviteLookup,
-} from '@/api/auth'
-import { useAuthStore } from '@/stores/auth'
-import { useI18n } from 'vue-i18n'
-
-// Import screenshot images
 import screenshot1 from '@/assets/img/screenshot-1.svg'
 import screenshot2 from '@/assets/img/screenshot-2.svg'
 import screenshot3 from '@/assets/img/screenshot-3.svg'
 import screenshot4 from '@/assets/img/screenshot-4.svg'
 
-const router = useRouter()
-const route = useRoute()
+const { t, locale } = useI18n()
 const authStore = useAuthStore()
-const { t, tm, locale } = useI18n()
-const { formatRole, roleIcon } = useRoleLabel()
-
-// Swiper modules
+const callbackOnEntry = hasFeishuCallback(window.location.hash)
+let disposed = false
 const modules = [Autoplay, EffectFade, Pagination]
-
-// Carousel slides data
-const slides = [
-  {
-    image: screenshot4,
-    title: t('platform.carousel.agenticRagTitle'),
-    description: t('platform.carousel.agenticRagDesc')
-  },
-  {
-    image: screenshot2,
-    title: t('platform.carousel.hybridSearchTitle'),
-    description: t('platform.carousel.hybridSearchDesc')
-  },
-  {
-    image: screenshot3,
-    title: t('platform.carousel.wikiTitle'),
-    description: t('platform.carousel.wikiDesc')
-  },
-  {
-    image: screenshot1,
-    title: t('platform.carousel.smartDocRetrievalTitle'),
-    description: t('platform.carousel.smartDocRetrievalDesc')
-  }
-]
-
-// Form references
-const formRef = ref()
-const registerFormRef = ref()
-
-// State management
-const loading = ref(false)
-const oidcLoading = ref(false)
+const slides = computed(() => [
+  { image: screenshot4, title: t('platform.carousel.agenticRagTitle') },
+  { image: screenshot2, title: t('platform.carousel.hybridSearchTitle') },
+  { image: screenshot3, title: t('platform.carousel.wikiTitle') },
+  { image: screenshot1, title: t('platform.carousel.smartDocRetrievalTitle') },
+])
 const feishuLoading = ref(false)
-const isRegisterMode = ref(false)
-const showLanguageMenu = ref(false)
-const oidcEnabled = ref(false)
 const feishuEnabled = ref(false)
-const oidcProviderName = ref('')
-// Wait for configuration before showing a registration entry.
-const registrationMode = ref('')
-const registrationEnabled = computed(() => canRegister(registrationMode.value, !!inviteLookup.value))
-const complexPasswordEnabled = ref(false)
-
-// invite-link state. When the URL carries ?token=xxx we resolve it to
-// the originating tenant + role and switch the form into a "register
-// via invitation" mode when invitation registration is enabled. Submitting the register
-// form with this set hits /auth/register-by-invite (auto-login on
-// success) instead of /auth/register.
-const inviteToken = ref('')
-const inviteLookup = ref<InviteLookup | null>(null)
-const inviteLookupError = ref('')
-const inviteLookupLoading = ref(false)
-
-// Language options
+const configLoading = ref(true)
+const showLanguageMenu = ref(false)
 const languageOptions = [
   { value: 'zh-CN', label: '简体中文', shortLabel: '中文', flag: '🇨🇳' },
   { value: 'zh-TW', label: '繁體中文', shortLabel: '繁中', flag: '繁' },
   { value: 'en-US', label: 'English', shortLabel: 'EN', flag: '🇺🇸' },
   { value: 'ru-RU', label: 'Русский', shortLabel: 'RU', flag: '🇷🇺' },
   { value: 'ko-KR', label: '한국어', shortLabel: '한국어', flag: '🇰🇷' },
-  { value: 'ja-JP', label: '日本語', shortLabel: '日本語', flag: '🇯🇵' }
+  { value: 'ja-JP', label: '日本語', shortLabel: '日本語', flag: '🇯🇵' },
 ]
-
 const currentLanguage = computed(() => locale.value)
-const oidcLoginText = computed(() => {
-  if (oidcProviderName.value) {
-    return t('auth.oidcLoginWithProvider', { provider: oidcProviderName.value })
-  }
-  return t('auth.oidcLogin')
-})
-const currentLangOption = computed(() => languageOptions.find(l => l.value === currentLanguage.value))
-
-// Login form data
-const formData = reactive<{ [key: string]: any }>({
-  email: '',
-  password: '',
-})
-
-// Register form data
-const registerData = reactive<{ [key: string]: any }>({
-  username: '',
-  email: '',
-  password: '',
-  confirmPassword: ''
-})
-
-// Login form validation rules
-const formRules = computed(() => ({
-  email: [
-    { required: true, message: t('auth.emailRequired'), type: 'error' },
-    { email: true, message: t('auth.emailInvalid'), type: 'error' }
-  ],
-  password: [
-    { required: true, message: t('auth.passwordRequired'), type: 'error' },
-    { min: 8, message: t('auth.passwordMinLength'), type: 'error' },
-    { max: 32, message: t('auth.passwordMaxLength'), type: 'error' }
-  ],
-}))
-
-// Register form validation rules
-const registerRules = computed(() => ({
-  username: [
-    { required: true, message: t('auth.usernameRequired'), type: 'error' },
-    { min: 2, message: t('auth.usernameMinLength'), type: 'error' },
-    { max: 20, message: t('auth.usernameMaxLength'), type: 'error' },
-    {
-      pattern: /^[a-zA-Z0-9_\u4e00-\u9fa5]+$/,
-      message: t('auth.usernameInvalid'),
-      type: 'error'
-    }
-  ],
-  email: [
-    { required: true, message: t('auth.emailRequired'), type: 'error' },
-    { email: true, message: t('auth.emailInvalid'), type: 'error' }
-  ],
-  password: newPasswordRules(t, complexPasswordEnabled.value),
-  confirmPassword: [
-    { required: true, message: t('auth.confirmPasswordRequired'), type: 'error' },
-    {
-      validator: (val: string) => val === registerData.password,
-      message: t('auth.passwordMismatch'),
-      type: 'error'
-    }
-  ]
-}))
-
-// Toggle login/register mode
-const toggleMode = () => {
-  isRegisterMode.value = !isRegisterMode.value && registrationEnabled.value
-
-  Object.keys(registerData).forEach(key => {
-    (registerData as any)[key] = ''
-  })
-}
-
-// Toggle language menu
-const toggleLanguageMenu = () => {
-  showLanguageMenu.value = !showLanguageMenu.value
-}
-
-// Select language
-const selectLanguage = (lang: string) => {
-  locale.value = lang
-  localStorage.setItem('locale', lang)
+const currentLangOption = computed(() => languageOptions.find(lang => lang.value === currentLanguage.value))
+const toggleLanguageMenu = () => { showLanguageMenu.value = !showLanguageMenu.value }
+const selectLanguage = async (lang: string) => {
+  await setI18nLanguage(lang)
   showLanguageMenu.value = false
-  MessagePlugin.success(t('language.languageSaved'))
 }
-
-// Close language menu when clicking outside
 const handleClickOutside = (event: MouseEvent) => {
-  const target = event.target as HTMLElement
-  if (!target.closest('.language-switch')) {
-    showLanguageMenu.value = false
-  }
+  if (!(event.target as HTMLElement)?.closest('.language-switch')) showLanguageMenu.value = false
 }
-
-// Add click outside listener
-onMounted(() => {
-  document.addEventListener('click', handleClickOutside)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', handleClickOutside)
-})
-
-const persistLoginResponse = async (response: any, skipRedirect = false) => {
-  // Backend renamed `tenant` to `active_tenant` and added `memberships`
-  // when tenant-level RBAC landed (issue #1303). The two are otherwise
-  // identical — `active_tenant` is the tenant whose ID is encoded in the
-  // JWT, defaulting to the user's home tenant on a fresh login.
-  const activeTenant = response.active_tenant || response.tenant
-  if (response.user && response.token) {
-    // user.tenant_id must be the user's HOME tenant (the immutable row
-    // on the users table); useHomeTenant() and the home-badge logic both
-    // assume so. The ACTIVE tenant (which can differ from home when the
-    // server honoured a remembered last-active-tenant preference) is
-    // expressed separately via setSelectedTenant below.
-    const homeTenantIdRaw = response.user.tenant_id ?? activeTenant?.id ?? ''
-    authStore.setUser(userInfoFromApi(response.user, homeTenantIdRaw))
-    authStore.setToken(response.token)
-    if (response.refresh_token) {
-      authStore.setRefreshToken(response.refresh_token)
-    }
-    if (activeTenant) {
-      authStore.setTenant({
-        id: String(activeTenant.id) || '',
-        name: activeTenant.name || '',
-        owner_id: response.user.id || '',
-        created_at: activeTenant.created_at || new Date().toISOString(),
-        updated_at: activeTenant.updated_at || new Date().toISOString()
-      })
-    } else {
-      authStore.setTenant(null)
-    }
-    if (Array.isArray(response.memberships)) {
-      authStore.setMemberships(response.memberships)
-    }
-    // If the backend dropped us into a non-home tenant (honoured a
-    // remembered "last active tenant" preference), set the override so
-    // subsequent requests carry X-Tenant-ID and the UI stays consistent.
-    // Otherwise clear any stale override left in localStorage by a
-    // previous session for a different account.
-    const activeIdNum = Number(activeTenant?.id)
-    const homeIdNum = Number(homeTenantIdRaw)
-    if (Number.isFinite(activeIdNum) && Number.isFinite(homeIdNum) && activeIdNum !== homeIdNum) {
-      authStore.setSelectedTenant(activeIdNum, activeTenant?.name || null)
-    } else {
-      authStore.setSelectedTenant(null, null)
-    }
-  }
-
-  // Pull runtime capabilities (including whether ordinary users may create
-  // workspaces) before entering the main UI so create actions never flash
-  // briefly when the deployment is invitation-only.
-  await authStore.refreshFromAuthMe()
-  await nextTick()
-  if (skipRedirect) return
-  router.replace(authStore.hasValidTenant ? '/platform/knowledge-bases' : '/onboarding/workspace')
-}
-
-const getBackendOIDCRedirectURI = () => `${window.location.origin}/api/v1/auth/oidc/callback`
-
-const loadOIDCConfig = async () => {
-  try {
-    const response = await getOIDCConfig()
-    oidcEnabled.value = !!response.success && !!response.enabled
-    oidcProviderName.value = response.provider_display_name || ''
-  } catch {
-    oidcEnabled.value = false
-    oidcProviderName.value = ''
-  }
-}
-
-const loadFeishuConfig = async () => {
+async function loadFeishuConfig() {
+  configLoading.value = true
   try {
     const response = await getFeishuConfig()
-    feishuEnabled.value = !!response.success && !!response.enabled
-  } catch {
-    feishuEnabled.value = false
-  }
+    if (disposed) return
+    feishuEnabled.value = response.success && response.enabled
+    if (!feishuLoading.value && claimFeishuAutoLogin({
+      enabled: feishuEnabled.value,
+      authenticated: authStore.isLoggedIn,
+      userAgent: window.navigator.userAgent,
+      search: window.location.search,
+      hash: window.location.hash,
+      callbackOnEntry,
+    })) startFeishuLogin(true)
+  } finally { configLoading.value = false }
 }
-
-// Registration stays hidden if configuration cannot be loaded.
-const loadAuthConfig = async () => {
+function startFeishuLogin(automatic: boolean) {
+  if (feishuLoading.value || !feishuEnabled.value) return
   try {
-    const response = await getAuthConfig()
-    registrationMode.value = response.success ? response.registration_mode : ''
-    complexPasswordEnabled.value = response.complex_password_enabled
-  } catch {
-    registrationMode.value = ''
-    complexPasswordEnabled.value = false
-  }
-}
-
-const handleOIDCLogin = async () => {
-  try {
-    oidcLoading.value = true
-    const response = await getOIDCAuthorizationURL(getBackendOIDCRedirectURI())
-    const authorizationURL = response.authorization_url
-
-    if (!response.success || !authorizationURL) {
-      MessagePlugin.error(response.message || t('auth.oidcLoginFailed'))
-      return
-    }
-
-    // 跳转 IdP 会丢失 URL 中的 token，暂存到 sessionStorage，回调后由 App.vue 兑换。
-    if (inviteToken.value) {
-      sessionStorage.setItem('weknora_pending_invite_token', inviteToken.value)
-    }
-    window.location.href = authorizationURL
-  } catch (error: any) {
-    console.error('OIDC 登录跳转失败:', error)
-    MessagePlugin.error(error.message || t('auth.oidcLoginFailed'))
-  } finally {
-    oidcLoading.value = false
-  }
-}
-
-const handleFeishuLogin = () => {
-  try {
+    markFeishuLoginAttempted()
     feishuLoading.value = true
-    if (inviteToken.value) {
-      sessionStorage.setItem('weknora_pending_invite_token', inviteToken.value)
-    }
-    window.location.href = '/api/v1/auth/feishu/start'
-  } catch (error: any) {
-    console.error('飞书登录跳转失败:', error)
-    MessagePlugin.error(error.message || t('auth.feishuLoginFailed'))
+    const url = feishuLoginURL(window.location.origin)
+    if (automatic) window.location.replace(url)
+    else window.location.assign(url)
+  } catch {
     feishuLoading.value = false
+    MessagePlugin.error(t('auth.feishuLoginFailed'))
   }
 }
-
-// 用 token 加入空间并进入应用。会话此时已有效，故即便 token 失效也照常进入（避免困在登录页）。
-const acceptAndEnter = async (token: string) => {
-  loading.value = true
-  try {
-    const result = await authStore.acceptInvitationByTokenAndRefresh(token)
-    if (result.ok) {
-      MessagePlugin.success(t('inviteRegister.joined'))
-    } else {
-      MessagePlugin.warning(t('inviteRegister.invalidBody'))
-    }
-  } catch {
-    MessagePlugin.warning(t('inviteRegister.invalidBody'))
-  } finally {
-    loading.value = false
-    await nextTick()
-    router.replace('/platform/knowledge-bases')
-  }
-}
-
-// Handle login
-const handleLogin = async () => {
-  try {
-    const valid = await formRef.value?.validate()
-    if (valid !== true) return
-
-    loading.value = true
-
-    const response = await login({
-      email: formData.email,
-      password: formData.password,
-    })
-
-    if (response.success) {
-      if (inviteToken.value) {
-        // 从邀请链接登录：持久化会话后兑换 token 并进入对应空间。
-        await persistLoginResponse(response, true)
-        await acceptAndEnter(inviteToken.value)
-        return
-      }
-      await persistLoginResponse(response)
-      notifyLoginSuccess(response, t, tm, formatRole, roleIcon)
-    } else {
-      MessagePlugin.error(response.message || t('auth.loginError'))
-    }
-  } catch (error: any) {
-    console.error('登录错误:', error)
-    MessagePlugin.error(error.message || t('auth.loginErrorRetry'))
-  } finally {
-    loading.value = false
-  }
-}
-
-// Handle registration. Dispatches based on whether the user arrived
-// with a share-link token: with token -> register-by-invite (auto-
-// login on success); without -> the normal self-service register
-// (drops back to the login form for the user to sign in).
-const handleRegister = async () => {
-  if (!registrationEnabled.value) return
-  try {
-    const valid = await registerFormRef.value?.validate()
-    if (valid !== true) return
-
-    loading.value = true
-
-    if (inviteToken.value) {
-      const response = await registerByInvite({
-        token: inviteToken.value,
-        username: registerData.username,
-        email: registerData.email,
-        password: registerData.password,
-      })
-      if (!response.success) {
-        MessagePlugin.error(response.message || t('auth.registerFailed'))
-        return
-      }
-      MessagePlugin.success(t('auth.registerSuccess'))
-      // register-by-invite returns the same shape as login (token +
-      // active_tenant + memberships), so reuse the login persistence
-      // path — same store writes, same redirect target.
-      await persistLoginResponse(response)
-      return
-    }
-
-    const response = await register({
-      username: registerData.username,
-      email: registerData.email,
-      password: registerData.password
-    })
-
-    if (response.success) {
-      MessagePlugin.success(t('auth.registerSuccess'))
-
-      // Switch to login mode and fill in email
-      isRegisterMode.value = false
-      formData.email = registerData.email
-
-      // Clear register form
-      Object.keys(registerData).forEach(key => {
-        (registerData as any)[key] = ''
-      })
-    } else {
-      MessagePlugin.error(response.message || t('auth.registerFailed'))
-    }
-  } catch (error: any) {
-    console.error('注册错误:', error)
-    MessagePlugin.error(error.message || t('auth.registerError'))
-  } finally {
-    loading.value = false
-  }
-}
-
-// Check if already logged in; for lite edition, attempt transparent auto-setup
-onMounted(async () => {
-  // Share-link landing: ?token=xxx switches the form into invite-
-  // register mode before any other auto-flow (logged-in redirect /
-  // auto-setup / OIDC) gets a chance to redirect. Resolution failure
-  // surfaces inline; the user can still log in normally if they
-  // already have an account. We check this BEFORE the isLoggedIn
-  // redirect so an existing session doesn't bounce the user to
-  // /platform (and possibly back to /login if the session is stale),
-  // dropping the invite token along the way.
-  const tokenFromQuery = String(route.query.token || '').trim()
-  if (tokenFromQuery) {
-    inviteToken.value = tokenFromQuery
-    inviteLookupLoading.value = true
-    // 1. 先校验 token：无效/过期则停在登录页报错，不进注册模式。
-    try {
-      const resp = await getInvitationByToken(tokenFromQuery)
-      if (resp.success && resp.data) {
-        inviteLookup.value = resp.data
-      } else {
-        inviteLookupError.value = resp.message || t('inviteRegister.invalidBody')
-        loadOIDCConfig()
-        loadFeishuConfig()
-        loadAuthConfig()
-        return
-      }
-    } catch {
-      inviteLookupError.value = t('inviteRegister.invalidBody')
-      loadOIDCConfig()
-      loadFeishuConfig()
-      loadAuthConfig()
-      return
-    } finally {
-      inviteLookupLoading.value = false
-    }
-
-    // 2. 已登录则直接兑换 token 进入空间（三种模式通用）。
-    if (authStore.isLoggedIn && (await authStore.refreshFromAuthMe())) {
-      await acceptAndEnter(tokenFromQuery)
-      return
-    }
-
-    // 3. Only enabled registration modes may create an invited account.
-    await loadAuthConfig()
-    isRegisterMode.value = registrationEnabled.value
-    loadOIDCConfig()
-    loadFeishuConfig()
-    return
-  }
-
-  if (authStore.isLoggedIn) {
-    router.replace('/platform/knowledge-bases')
-    return
-  }
-
-  localStorage.removeItem('weknora_auto_setup_failed')
-  try {
-    const response = await autoSetup()
-    if (response.success) {
-      authStore.setLiteMode(true)
-      await persistLoginResponse(response)
-      return
-    }
-  } catch {
-    // Auto-setup may be unavailable outside the native Lite shell.
-  }
-
-  loadOIDCConfig()
-  loadFeishuConfig()
-  loadAuthConfig()
+function handleFeishuLogin() { startFeishuLogin(false) }
+onMounted(() => {
+  void loadFeishuConfig()
+  document.addEventListener('click', handleClickOutside)
+})
+onBeforeUnmount(() => {
+  disposed = true
+  document.removeEventListener('click', handleClickOutside)
 })
 </script>
-
 <style lang="less" scoped>
 .login-layout {
   display: flex;
+  flex-direction: column;
   width: 100%;
   min-height: 100%;
   overflow: hidden;
   position: relative;
-  background: linear-gradient(225deg, #022c22 0%, #064e3b 15%, #065f46 25%, #047857 38%, #059669 50%, #07C05F 65%, #10B981 78%, #34D399 90%, #6EE7B7 100%);
+  background: linear-gradient(160deg, #F7FAFF 0%, #F2F6FC 40%, #EEF3FB 100%);
 
   &::before {
     content: '';
@@ -858,10 +285,34 @@ onMounted(async () => {
     left: 0;
     right: 0;
     bottom: 0;
-    background: radial-gradient(circle at 20% 50%, rgba(255, 255, 255, 0.06) 0%, transparent 50%),
-      radial-gradient(circle at 80% 50%, rgba(255, 255, 255, 0.04) 0%, transparent 50%);
+    background: radial-gradient(circle at 20% 40%, rgba(6, 96, 243, 0.06) 0%, transparent 50%),
+      radial-gradient(circle at 80% 60%, rgba(6, 96, 243, 0.04) 0%, transparent 50%);
     pointer-events: none;
   }
+}
+
+.login-main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 40px;
+  row-gap: 0;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 100px 50px 80px;
+  box-sizing: border-box;
+  position: relative;
+  z-index: 2;
+  align-items: start;
+}
+
+.showcase-intro {
+  grid-column: 1;
+  grid-row: 1;
+  max-width: 600px;
+  margin-bottom: 40px;
 }
 
 .animated-bg {
@@ -881,12 +332,11 @@ onMounted(async () => {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.15);
-  border: 2px solid rgba(255, 255, 255, 0.3);
+  background: rgba(6, 96, 243, 0.08);
+  border: 2px solid rgba(6, 96, 243, 0.18);
   box-shadow:
-    0 0 15px rgba(255, 255, 255, 0.35),
-    0 0 30px rgba(16, 185, 129, 0.2),
-    inset 0 0 8px rgba(255, 255, 255, 0.1);
+    0 0 12px rgba(6, 96, 243, 0.12),
+    inset 0 0 6px rgba(6, 96, 243, 0.06);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -897,7 +347,7 @@ onMounted(async () => {
 .node-icon {
   width: 20px;
   height: 20px;
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(6, 96, 243, 0.55);
 }
 
 .node-1 {
@@ -992,11 +442,11 @@ onMounted(async () => {
   left: 0;
   width: 100%;
   height: 100%;
-  opacity: 0.35;
+  opacity: 0.45;
 }
 
 .connection-line {
-  stroke: rgba(255, 255, 255, 0.5);
+  stroke: rgba(6, 96, 243, 0.22);
   stroke-width: 1.5;
   stroke-dasharray: 6, 3;
   stroke-linecap: round;
@@ -1073,30 +523,10 @@ onMounted(async () => {
   }
 }
 
-/* Left Showcase Section */
-.showcase-section {
-  flex: 0 0 52%;
-  display: flex;
-  align-items: flex-end;
-  padding: 100px 30px 100px 50px;
-  box-sizing: border-box;
-  position: relative;
-}
-
-.showcase-content {
-  width: 100%;
-  max-width: 600px;
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 60px;
-}
-
 .showcase-subtitle {
   margin-top: 0;
   font-size: 22px;
-  color: rgba(255, 255, 255, 0.95);
+  color: var(--td-text-color-primary);
   margin: 0 0 8px 0;
   font-family: var(--app-font-family);
   line-height: 1.4;
@@ -1105,7 +535,7 @@ onMounted(async () => {
 
 .showcase-description {
   font-size: var(--app-text-lg);
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--td-text-color-secondary);
   margin: 0 0 28px 0;
   font-family: var(--app-font-family);
   line-height: 1.5;
@@ -1114,16 +544,16 @@ onMounted(async () => {
 .feature-tags {
   display: flex;
   gap: 12px;
-  margin-bottom: 40px;
+  margin-bottom: 0;
   flex-wrap: wrap;
 }
 
 .tag {
   display: inline-block;
   padding: 8px 20px;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(6, 96, 243, 0.1);
   border-radius: 20px;
-  color: var(--td-text-color-anti);
+  color: #0660F3;
   font-size: var(--app-text-base);
   font-weight: 500;
   font-family: var(--app-font-family);
@@ -1131,15 +561,19 @@ onMounted(async () => {
 
 /* Carousel */
 .carousel-container {
+  grid-column: 1;
+  grid-row: 2;
   width: 100%;
-  margin-top: 48px;
+  max-width: 600px;
+  margin-top: 0;
+  align-self: start;
 }
 
 .screenshot-swiper {
   width: 100%;
   border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 12px 40px rgba(6, 96, 243, 0.12);
   padding-bottom: 40px;
 
   :deep(.swiper-wrapper) {
@@ -1154,14 +588,14 @@ onMounted(async () => {
   :deep(.swiper-pagination-bullet) {
     width: 10px;
     height: 10px;
-    background: rgba(255, 255, 255, 0.5);
+    background: rgba(6, 96, 243, 0.28);
     opacity: 1;
     transition: all var(--app-motion-slow) ease;
     margin: 0 6px !important;
   }
 
   :deep(.swiper-pagination-bullet-active) {
-    background: var(--td-bg-color-container);
+    background: #0660F3;
     width: 28px;
     border-radius: 5px;
   }
@@ -1187,19 +621,22 @@ onMounted(async () => {
 
 /* Right Form Section */
 .form-section {
-  flex: 0 0 48%;
+  grid-column: 2;
+  grid-row: 2;
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: center;
-  padding: 112px 50px 100px 30px;
+  padding: 0;
   box-sizing: border-box;
   position: relative;
+  align-self: start;
+  width: 100%;
 }
 
 .form-panel {
   width: 100%;
   max-width: 480px;
-  margin-bottom: 60px;
+  margin-bottom: 0;
   position: relative;
   z-index: 2;
 }
@@ -1232,9 +669,9 @@ onMounted(async () => {
   gap: 7px;
   padding: 9px 15px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: var(--td-text-color-anti);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(6, 96, 243, 0.14);
+  color: var(--td-text-color-primary);
   text-decoration: none;
   font-size: var(--app-text-md);
   font-weight: 600;
@@ -1242,6 +679,7 @@ onMounted(async () => {
   letter-spacing: 0.2px;
   cursor: pointer;
   position: relative;
+  box-shadow: 0 2px 8px rgba(6, 96, 243, 0.08);
 
   svg {
     flex-shrink: 0;
@@ -1252,9 +690,9 @@ onMounted(async () => {
   }
 
   &:hover {
-    background: rgba(255, 255, 255, 0.3);
-    border-color: rgba(255, 255, 255, 0.4);
-    color: var(--td-text-color-anti);
+    background: #ffffff;
+    border-color: rgba(6, 96, 243, 0.28);
+    color: var(--td-text-color-primary);
   }
 }
 
@@ -1262,9 +700,9 @@ onMounted(async () => {
   position: relative;
 
   button {
-    background: rgba(255, 255, 255, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    color: var(--td-text-color-anti);
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(6, 96, 243, 0.14);
+    color: var(--td-text-color-primary);
 
     .lang-flag-icon {
       font-size: var(--app-text-xl);
@@ -1273,8 +711,8 @@ onMounted(async () => {
     }
 
     &:hover {
-      background: rgba(255, 255, 255, 0.3);
-      border-color: rgba(255, 255, 255, 0.4);
+      background: #ffffff;
+      border-color: rgba(6, 96, 243, 0.28);
     }
 
     svg:last-child {
@@ -1317,7 +755,7 @@ onMounted(async () => {
   }
 
   .check-icon {
-    color: var(--td-success-color);
+    color: var(--td-brand-color);
     font-weight: 700;
     font-size: var(--app-text-base);
     flex-shrink: 0;
@@ -1328,7 +766,7 @@ onMounted(async () => {
   }
 
   &.active {
-    background: var(--td-success-color-light);
+    background: var(--td-brand-color-light);
     color: var(--td-brand-color-active);
   }
 }
@@ -1418,7 +856,7 @@ onMounted(async () => {
   margin: 10px 0 0;
   padding: 8px 12px;
   border-radius: var(--app-radius-md);
-  background: var(--td-success-color-light);
+  background: var(--td-brand-color-light);
   color: var(--td-brand-color-active);
   font-size: 12.5px;
   line-height: 1.5;
@@ -1466,7 +904,7 @@ onMounted(async () => {
     &:hover {
       border-color: var(--td-brand-color-active);
       color: var(--td-brand-color-active);
-      background: var(--td-success-color-light);
+      background: var(--td-brand-color-light);
     }
   }
 }
@@ -1627,7 +1065,7 @@ onMounted(async () => {
       width: 20px;
       height: 20px;
       border-radius: 50%;
-      background: var(--td-success-color-light);
+      background: var(--td-brand-color-light);
       color: var(--td-brand-color-active);
       display: flex;
       align-items: center;
@@ -1652,6 +1090,11 @@ onMounted(async () => {
 
   .connection-line:nth-of-type(n + 13) {
     display: none;
+  }
+
+  .login-main {
+    padding: 90px 40px 64px;
+    column-gap: 28px;
   }
 
   .showcase-subtitle {
@@ -1684,10 +1127,6 @@ onMounted(async () => {
 }
 
 @media (max-width: 768px) {
-  .login-layout {
-    flex-direction: column;
-  }
-
   .knowledge-node:nth-of-type(n + 9) {
     display: none;
   }
@@ -1696,14 +1135,30 @@ onMounted(async () => {
     display: none;
   }
 
-  .showcase-section {
-    flex: 0 0 auto;
-    min-height: 50vh;
-    padding: 40px 24px;
+  .login-main {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    padding: 80px 24px 40px;
+    row-gap: 24px;
   }
 
-  .showcase-content {
+  .showcase-intro {
+    grid-column: 1;
+    grid-row: 2;
     max-width: 100%;
+    margin-bottom: 0;
+  }
+
+  .carousel-container {
+    grid-column: 1;
+    grid-row: 3;
+    max-width: 100%;
+  }
+
+  .form-section {
+    grid-column: 1;
+    grid-row: 1;
+    padding: 0;
   }
 
   .header-logo {
@@ -1717,20 +1172,6 @@ onMounted(async () => {
 
   .showcase-subtitle {
     font-size: var(--app-text-xl);
-    margin-bottom: 24px;
-  }
-
-  .feature-tags {
-    margin-bottom: 24px;
-  }
-
-  .carousel-container {
-    margin-top: 24px;
-  }
-
-  .form-section {
-    flex: 0 0 auto;
-    padding: 24px;
   }
 
   .header-links {
@@ -1762,8 +1203,8 @@ onMounted(async () => {
     display: none;
   }
 
-  .showcase-section {
-    padding: 32px 20px;
+  .login-main {
+    padding: 72px 20px 32px;
   }
 
   .header-logo {
@@ -1784,15 +1225,15 @@ onMounted(async () => {
     padding: 6px 16px;
   }
 
-  .form-section {
-    padding: 20px;
-  }
-
   .header-links {
     top: 14px;
     right: 14px;
     gap: 6px;
     flex-wrap: wrap;
+
+    .link-text {
+      display: none;
+    }
 
     .header-link {
       padding: 7px 10px;
@@ -1825,76 +1266,106 @@ onMounted(async () => {
 
 <style lang="less">
 html[theme-mode="dark"] {
+  /* Keep login page light so the Gamelib logo stays readable. */
   .login-layout {
-    background: linear-gradient(225deg, #011a14 0%, #032e22 15%, #043a2c 25%, #05503d 38%, #046647 50%, #038a56 65%, #049b60 78%, #06a06a 90%, #07b074 100%);
+    background: linear-gradient(160deg, #F7FAFF 0%, #F2F6FC 40%, #EEF3FB 100%);
   }
 
-  .knowledge-node {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.2);
-    box-shadow: 0 0 8px rgba(255, 255, 255, 0.15);
-  }
-
-  .connection-line {
-    stroke: rgba(255, 255, 255, 0.25);
-  }
-
-  .header-link {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.15);
-
-    &:hover {
-      background: rgba(255, 255, 255, 0.2);
-    }
-  }
-
+  .showcase-subtitle,
+  .header-link,
   .language-switch button {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.15);
+    color: #1a1a1a !important;
+  }
+
+  .showcase-description,
+  .login-features .feature-text {
+    color: rgba(0, 0, 0, 0.55) !important;
+  }
+
+  .tag {
+    background: rgba(6, 96, 243, 0.1) !important;
+    color: #0660F3 !important;
+  }
+
+  .header-link,
+  .language-switch button {
+    background: rgba(255, 255, 255, 0.92) !important;
+    border-color: rgba(6, 96, 243, 0.14) !important;
 
     &:hover {
-      background: rgba(255, 255, 255, 0.2);
+      background: #ffffff !important;
+      border-color: rgba(6, 96, 243, 0.28) !important;
     }
   }
 
   .language-dropdown {
-    background: rgba(36, 36, 36, 0.97) !important;
-    border-color: var(--td-component-stroke) !important;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4) !important;
+    background: rgba(255, 255, 255, 0.97) !important;
+    border-color: #e7e7e7 !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12) !important;
   }
 
-  .tag {
-    background: rgba(255, 255, 255, 0.12);
+  .language-option {
+    color: #1a1a1a !important;
+
+    &:hover {
+      background: #f3f3f3 !important;
+    }
+
+    &.active {
+      background: #e7f0fe !important;
+      color: #0552d4 !important;
+    }
   }
 
   .form-card {
-    background: rgba(36, 36, 36, 0.97) !important;
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4) !important;
+    background: rgba(255, 255, 255, 0.97) !important;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15) !important;
   }
 
-  .register-cta__divider span {
-    background: rgba(36, 36, 36, 0.97);
+  .form-title,
+  .form-content .t-form-item__label {
+    color: #1a1a1a !important;
+  }
+
+  .form-welcome,
+  .form-subtitle,
+  .form-footer {
+    color: rgba(0, 0, 0, 0.55) !important;
+  }
+
+  .register-cta__divider span,
+  .oidc-divider span {
+    background: rgba(255, 255, 255, 0.97);
   }
 
   .form-content .t-input {
-    background: var(--td-bg-color-page) !important;
-    border-color: rgba(255, 255, 255, 0.1) !important;
+    background: #ffffff !important;
+    border-color: #e7e7e7 !important;
+
+    .t-input__inner {
+      color: #1a1a1a !important;
+    }
 
     &:hover {
-      border-color: var(--td-brand-color) !important;
+      border-color: #0660F3 !important;
     }
 
     &:focus-within {
-      border-color: var(--td-brand-color) !important;
+      border-color: #0660F3 !important;
     }
   }
 
+  .screenshot-swiper .swiper-pagination-bullet {
+    background: rgba(6, 96, 243, 0.28) !important;
+  }
+
   .screenshot-swiper .swiper-pagination-bullet-active {
-    background: rgba(255, 255, 255, 0.9) !important;
+    background: #0660F3 !important;
   }
 
   .login-features .feature-icon {
-    background: rgba(6, 176, 77, 0.15);
+    background: #e7f0fe;
+    color: #0552d4;
   }
 }
 </style>

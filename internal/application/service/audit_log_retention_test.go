@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // stubAuditRepoForRetention captures DeleteOlderThan calls. We embed
@@ -255,6 +255,7 @@ func TestAuditLogRetentionRunner_PurgesOnTickerCadence(t *testing.T) {
 	svc := &purgeCountingService{}
 	r := retentionRunnerWithImmediateStartup(svc, 30)
 
+	r.started.Store(true)
 	go r.runLoopWithoutStartupDelay()
 	time.Sleep(100 * time.Millisecond)
 	r.Stop()

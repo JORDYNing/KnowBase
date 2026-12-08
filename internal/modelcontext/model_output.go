@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 const (
@@ -338,29 +338,48 @@ func annotateGraphResult(output string, data map[string]interface{}) string {
 // graphTruncationNote states inside the model's view the caps the graph query
 // tool hit. shownRelations is how many relations that view carries; the tool
 // reports the totals under relations_total / graph_chunks_total /
-// query_terms_total. It returns "" when nothing was dropped, so a complete
-// result stays clean.
+// query_terms_total. A validation-limit marker also travels independently of
+// those counts, including when no valid evidence was found.
 func graphTruncationNote(data map[string]interface{}, shownRelations int) string {
 	totalRelations := intValue(data, "relations_total")
 	totalChunks := intValue(data, "graph_chunks_total")
 	fetchedChunks := totalChunks - intValue(data, "graph_chunks_omitted")
 	totalTerms := intValue(data, "query_terms_total")
-	if totalRelations <= shownRelations && totalChunks <= fetchedChunks && totalTerms <= 0 {
+	validationLimited := boolValue(data, "graph_validation_truncated")
+	if !validationLimited && totalRelations <= shownRelations && totalChunks <= fetchedChunks && totalTerms <= 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("  <graph_truncated")
-	if totalRelations > shownRelations {
-		fmt.Fprintf(&b, " relations_shown=\"%d\" relations_total=\"%d\"", shownRelations, totalRelations)
+	if validationLimited {
+		fmt.Fprintf(&b, " validation_stopped=\"true\" candidates_validated_total=\"%d\" validation_limit_per_kb=\"%d\"",
+			intValue(data, "graph_candidates_validated_total"), intValue(data, "graph_validation_limit_per_kb"))
 	}
-	if totalChunks > fetchedChunks {
-		fmt.Fprintf(&b, " chunks_fetched=\"%d\" chunks_total=\"%d\"", fetchedChunks, totalChunks)
+	if totalRelations > shownRelations || validationLimited {
+		totalAttribute := "relations_total"
+		if boolValue(data, "relations_total_is_lower_bound") {
+			totalAttribute = "relations_total_at_least"
+		}
+		fmt.Fprintf(&b, " relations_shown=\"%d\" %s=\"%d\"", shownRelations, totalAttribute, totalRelations)
+	}
+	if totalChunks > fetchedChunks || validationLimited {
+		totalAttribute := "chunks_total"
+		if boolValue(data, "graph_chunks_total_is_lower_bound") {
+			totalAttribute = "chunks_total_at_least"
+		}
+		fmt.Fprintf(&b, " chunks_fetched=\"%d\" %s=\"%d\"", fetchedChunks, totalAttribute, totalChunks)
 	}
 	if totalTerms > 0 {
 		fmt.Fprintf(&b, " terms_shown=\"%d\" terms_total=\"%d\"",
 			totalTerms-intValue(data, "query_terms_omitted"), totalTerms)
 	}
 	b.WriteString(">This graph query stopped at a result cap, so it is not the complete picture: ")
+	if validationLimited {
+		fmt.Fprintf(&b, "evidence validation stopped at %d candidates per knowledge base; "+
+			"some candidate evidence was not checked. Found at least %d valid in-scope evidence chunks "+
+			"and at least %d supported relations. ",
+			intValue(data, "graph_validation_limit_per_kb"), totalChunks, totalRelations)
+	}
 	if totalRelations > shownRelations {
 		b.WriteString("the relations listed are a subset of these entities' relations, ")
 	}
@@ -479,7 +498,7 @@ func (r *sourceRegistry) modelKnowledgeChunksOutput(data map[string]interface{},
 			fmt.Fprintf(&b, "    <matches query=\"%s\" count=\"0\" />\n", escapeAttr(query))
 			b.WriteString("    <hint>No chunk contains every word of the query. Retry with fewer or different " +
 				"words (the document's own language and terms), or read a chunk from search_knowledge " +
-				"results with id=cN and context.</hint>\n")
+				"results with id=chunk://N and context.</hint>\n")
 		}
 		b.WriteString("  </document>\n</retrieval>")
 		return b.String()
@@ -671,7 +690,16 @@ func (r *sourceRegistry) modelWebSearchOutput(rows []map[string]interface{}, fal
 			break
 		}
 	}
-	perEvidence := min(modelWebSearchEvidenceMaxRunes, 16000/max(1, len(rows)*evidenceFields))
+	evidenceCount := len(rows) * evidenceFields
+	for _, row := range rows {
+		if stringValue(row, "source_type") == "steamdb" {
+			// Same-page provider hits may carry different dates and evidence.
+			// Budget and render them separately instead of assigning the first
+			// hit's date to every merged metric.
+			evidenceCount += max(0, len(mapsValue(row["provider_results"]))-1) * 2
+		}
+	}
+	perEvidence := min(modelWebSearchEvidenceMaxRunes, 16000/max(1, evidenceCount))
 	count := 0
 	for _, row := range rows {
 		rawURL := stringValue(row, "url")
@@ -684,14 +712,26 @@ func (r *sourceRegistry) modelWebSearchOutput(rows []map[string]interface{}, fal
 		if u, err := url.Parse(rawURL); err == nil {
 			fmt.Fprintf(&b, "    <domain>%s</domain>\n", escapeText(u.Hostname()))
 		}
-		if snippet := stringValue(row, "snippet"); snippet != "" {
-			writeLimitedWebEvidence(&b, "match", snippet, perEvidence, nil)
+		var providerHits []map[string]interface{}
+		if stringValue(row, "source_type") == "steamdb" {
+			providerHits = mapsValue(row["provider_results"])
 		}
-		if content := stringValue(row, "content"); content != "" && content != stringValue(row, "snippet") {
-			writeLimitedWebEvidence(&b, "content", content, perEvidence, nil)
-		}
-		if age := stringValue(row, "age"); age != "" {
-			fmt.Fprintf(&b, "    <age>%s</age>\n", escapeText(age))
+		if len(providerHits) > 0 {
+			for _, hit := range providerHits {
+				fmt.Fprintf(&b, "    <provider_hit title=\"%s\">\n", escapeAttr(stringValue(hit, "title")))
+				writeSteamDBSearchEvidence(&b, hit, perEvidence)
+				b.WriteString("    </provider_hit>\n")
+			}
+		} else {
+			if snippet := stringValue(row, "snippet"); snippet != "" {
+				writeLimitedWebEvidence(&b, "match", snippet, perEvidence, nil)
+			}
+			if content := stringValue(row, "content"); content != "" && content != stringValue(row, "snippet") {
+				writeLimitedWebEvidence(&b, "content", content, perEvidence, nil)
+			}
+			if age := stringValue(row, "age"); age != "" {
+				fmt.Fprintf(&b, "    <age>%s</age>\n", escapeText(age))
+			}
 		}
 		if boolValue(row, "page_verified") {
 			writeLimitedWebEvidence(&b, "fetched_content", stringValue(row, "page_content"), perEvidence, nil)
@@ -705,8 +745,25 @@ func (r *sourceRegistry) modelWebSearchOutput(rows []map[string]interface{}, fal
 			fmt.Fprintf(&b, "    <page_fetch status=\"failed\">%s</page_fetch>\n",
 				escapeText(stringValue(row, "page_error")))
 		}
-		if published := stringValue(row, "published_at"); published != "" {
+		if published := stringValue(row, "published_at"); published != "" && len(providerHits) == 0 {
 			fmt.Fprintf(&b, "    <published>%s</published>\n", escapeText(published))
+		}
+		if stringValue(row, "source_type") == "steamdb" {
+			if source := stringValue(row, "source"); source != "" && len(providerHits) == 0 {
+				fmt.Fprintf(&b, "    <source>%s</source>\n", escapeText(source))
+			}
+			if searched := stringValue(row, "searched_at"); searched != "" {
+				fmt.Fprintf(&b, "    <searched_at>%s</searched_at>\n", escapeText(searched))
+			}
+			if path := stringValue(row, "full_output_path"); path != "" {
+				fmt.Fprintf(&b, "    <full_search_result path=\"%s\" tool=\"read_file\" offset=\"1\">"+
+					"Read all saved provider snippets and content, including metrics omitted from truncated previews. "+
+					"This is unverified search evidence, not a fetched page. Continue using next_offset and next_line_offset."+
+					"</full_search_result>\n", escapeAttr(path))
+			}
+			if message := stringValue(row, "storage_error"); message != "" {
+				fmt.Fprintf(&b, "    <storage_error>%s</storage_error>\n", escapeText(message))
+			}
 		}
 		b.WriteString("  </page>\n")
 		count++
@@ -716,6 +773,26 @@ func (r *sourceRegistry) modelWebSearchOutput(rows []map[string]interface{}, fal
 		return r.CompactKnownText(fallback)
 	}
 	return b.String()
+}
+
+// Each provider hit is its own observation: its date must stay next to its
+// evidence even when several search hits resolve to one canonical page.
+func writeSteamDBSearchEvidence(b *strings.Builder, hit map[string]interface{}, limit int) {
+	if source := stringValue(hit, "source"); source != "" {
+		fmt.Fprintf(b, "    <source>%s</source>\n", escapeText(source))
+	}
+	if published := stringValue(hit, "published_at"); published != "" {
+		fmt.Fprintf(b, "    <published>%s</published>\n", escapeText(published))
+	}
+	if age := stringValue(hit, "age"); age != "" {
+		fmt.Fprintf(b, "    <age>%s</age>\n", escapeText(age))
+	}
+	if snippet := stringValue(hit, "snippet"); snippet != "" {
+		writeLimitedWebEvidence(b, "match", snippet, limit, nil)
+	}
+	if content := stringValue(hit, "content"); content != "" && content != stringValue(hit, "snippet") {
+		writeLimitedWebEvidence(b, "content", content, limit, nil)
+	}
 }
 
 func (r *sourceRegistry) modelWebFetchOutput(rows []map[string]interface{}, fallback string) string {
@@ -744,7 +821,13 @@ func (r *sourceRegistry) modelWebFetchOutput(rows []map[string]interface{}, fall
 		if status == "" {
 			status = "success"
 		}
-		fmt.Fprintf(&b, "  <page id=\"%s\" status=\"%s\"", handle, escapeAttr(status))
+		if handle == "" {
+			// Unknown references must not become page IDs: a later real page may
+			// legitimately receive that ID in this registry.
+			fmt.Fprintf(&b, "  <page requested_reference=\"%s\" status=\"%s\"", escapeAttr(rawURL), escapeAttr(status))
+		} else {
+			fmt.Fprintf(&b, "  <page id=\"%s\" status=\"%s\"", escapeAttr(handle), escapeAttr(status))
+		}
 		if title != "" {
 			fmt.Fprintf(&b, " title=\"%s\"", escapeAttr(title))
 		}

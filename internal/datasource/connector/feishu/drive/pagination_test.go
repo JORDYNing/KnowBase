@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/datasource/connector/feishu/core"
+	"github.com/JORDYNing/KnowBase/internal/datasource/connector/feishu/core"
 )
 
 // TestClientDriveListFilesPagination is the Drive (云盘) counterpart of the wiki
@@ -44,6 +44,20 @@ func TestClientDriveListFilesPagination(t *testing.T) {
 			},
 			wantErr:      "repeated page token",
 			wantRequests: 2,
+		},
+		{
+			name: "has_more true with missing token",
+			response: func(int) core.DriveFileListResponse {
+				return core.DriveFileListResponse{
+					Data: core.DriveFileListData{
+						Files:   []core.DriveFile{{Token: "file-1"}},
+						HasMore: true,
+					},
+				}
+			},
+			wantErr:      "missing page token",
+			wantRequests: 1,
+			wantFiles:    []string{},
 		},
 		{
 			// has_more=false is the authoritative stop signal: a residual

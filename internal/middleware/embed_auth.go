@@ -10,12 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/embedpolicy"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/ratelimit"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/embedpolicy"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/ratelimit"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 )
@@ -94,14 +94,16 @@ func EmbedAuth(
 		}
 
 		var ch *types.EmbedChannel
+		var boundVisitorID string
 		var err error
 		if service.IsEmbedSessionToken(token) {
-			resolvedID, resolveErr := svc.ResolveSessionToken(c.Request.Context(), token)
-			if resolveErr != nil || resolvedID != channelID {
+			grant, resolveErr := svc.ResolveSessionToken(c.Request.Context(), token)
+			if resolveErr != nil || grant == nil || grant.ChannelID != channelID {
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid embed channel or token"})
 				c.Abort()
 				return
 			}
+			boundVisitorID = strings.TrimSpace(grant.VisitorID)
 			ch, err = svc.LookupEnabledChannel(c.Request.Context(), channelID)
 		} else {
 			ch, err = svc.LookupForEmbed(c.Request.Context(), channelID, token)
@@ -160,16 +162,26 @@ func EmbedAuth(
 			TenantID: ch.TenantID,
 			IsActive: true,
 		}
+		principal := types.Principal{
+			Type: types.PrincipalEmbedChannel,
+			ID:   fmt.Sprintf("%d:%s", ch.TenantID, ch.ID),
+		}
+		extra := map[types.ContextKey]any{
+			types.EmbedChannelContextKey: ch,
+		}
+		if boundVisitorID != "" {
+			principal = types.EmbedUserPrincipal(ch.TenantID, ch.ID, boundVisitorID)
+			extra[types.EmbedBoundVisitorContextKey] = boundVisitorID
+			extra[types.EmbedVisitorContextKey] = boundVisitorID
+		}
 		applyAuthSession(c, authSession{
-			User: user,
-			Principal: types.Principal{
-				Type: types.PrincipalEmbedChannel,
-				ID:   fmt.Sprintf("%d:%s", ch.TenantID, ch.ID),
-			},
-			TenantID: ch.TenantID,
-			Tenant:   tenant,
-			Role:     types.TenantRoleViewer,
-			Extra:    map[types.ContextKey]any{types.EmbedChannelContextKey: ch},
+			User:       user,
+			Principal:  principal,
+			TenantID:   ch.TenantID,
+			Tenant:     tenant,
+			Role:       types.TenantRoleViewer,
+			Extra:      extra,
+			AuthSource: types.AuthSourceEmbed,
 		})
 		c.Next()
 	}

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,7 +23,7 @@ func TestShellEnvironmentSelectsOnlyAllowedInstalledSkills(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, wrapped, sandbox.ShellQuote(command))
 	require.Contains(t, wrapped, "/pdf/.venv/bin")
-	require.Contains(t, wrapped, "/pdf/.weknora/bin")
+	require.Contains(t, wrapped, "/pdf/.gamelib/bin")
 	require.Contains(t, wrapped, "--noprofile --norc")
 	require.Equal(t, "caller", actual["TOKEN"])
 	require.Equal(t, "/workspace/custom", actual["PYTHONPATH"],
@@ -49,7 +49,7 @@ func (h hostLayoutManager) SessionWorkspaceLayout(context.Context, string) (sand
 }
 
 func TestPrepareShellEnvironmentOnHostUsesLocalSkillsAndWorkspace(t *testing.T) {
-	root := "/Users/dev/.weknora/skills"
+	root := "/Users/dev/.gamelib/skills"
 	rows := []*types.TenantSkillEntity{{Name: "pdf", Status: types.SkillStatusReady, Enabled: true}}
 	m := NewManager(&ManagerConfig{Enabled: true}, hostLayoutManager{root: "/Users/dev/My Project"}).
 		WithSkillsRoot(root).
@@ -58,9 +58,43 @@ func TestPrepareShellEnvironmentOnHostUsesLocalSkillsAndWorkspace(t *testing.T) 
 	cmd, env, err := m.PrepareShellEnvironment(context.Background(), "s1", "pdf", "python3 run.py", nil)
 	require.NoError(t, err)
 	require.Contains(t, cmd, root+"/pdf/.venv/bin")
-	require.Equal(t, root+"/pdf", env["WEKNORA_SKILL_DIR"])
-	require.Equal(t, "/Users/dev/My Project", env["WEKNORA_SKILL_OUTPUT_DIR"])
-	require.Equal(t, "/Users/dev/My Project", env["WEKNORA_SKILL_HISTORY_ROOT"])
-	_, hasInput := env["WEKNORA_SESSION_INPUT_DIR"]
+	require.Equal(t, root+"/pdf", env["GAMELIB_SKILL_DIR"])
+	require.Equal(t, "/Users/dev/My Project", env["GAMELIB_SKILL_OUTPUT_DIR"])
+	require.Equal(t, "/Users/dev/My Project", env["GAMELIB_SKILL_HISTORY_ROOT"])
+	_, hasInput := env["GAMELIB_SESSION_INPUT_DIR"]
 	require.False(t, hasInput)
+}
+
+// layoutEnvManager is a sandbox that only advertises a workspace layout.
+// The embedded Manager stays nil: PrepareShellEnvironment asks for the
+// layout and does not execute a command.
+type layoutEnvManager struct {
+	sandbox.Manager
+	layout sandbox.WorkspaceLayout
+}
+
+func (m layoutEnvManager) SessionWorkspaceLayout(context.Context, string) (sandbox.WorkspaceLayout, error) {
+	return m.layout, nil
+}
+
+func newShellEnvManager(t *testing.T, layout sandbox.WorkspaceLayout) *Manager {
+	t.Helper()
+	m := NewManager(&ManagerConfig{Enabled: true, AllowedSkills: []string{"pdf"}}, layoutEnvManager{layout: layout})
+	m.WithTenantSource(NewTenantSkillSource([]*types.TenantSkillEntity{
+		{Name: "pdf", Status: types.SkillStatusReady, Enabled: true},
+	}, nil))
+	require.NoError(t, m.Initialize(context.Background()))
+	return m
+}
+
+func TestPrepareShellEnvironmentUsesSharedSessionPaths(t *testing.T) {
+	l, err := sandbox.UserWorkspaceLayout("0f8fad5b-d9cb-469f-a165-70867728950e")
+	require.NoError(t, err)
+	m := newShellEnvManager(t, l)
+	_, env, err := m.PrepareShellEnvironment(
+		context.Background(), "0f8fad5b-d9cb-469f-a165-70867728950e", "pdf", "true", nil)
+	require.NoError(t, err)
+	require.Equal(t, l.OutputDir, env[artifactOutputEnvVar])
+	require.Equal(t, l.OutputDir, env[artifactHistoryEnvVar])
+	require.Equal(t, l.InputDir, env[sessionInputEnvVar])
 }

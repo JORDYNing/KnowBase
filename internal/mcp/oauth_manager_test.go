@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/stretchr/testify/require"
 )
 
@@ -87,7 +87,9 @@ func TestOAuthManagerKeepsTheRegisteredClientSecret(t *testing.T) {
 	principal := types.Principal{Type: types.PrincipalWebUser, ID: "42"}
 	ctx := context.Background()
 
-	_, state, err := manager.StartAuthorization(ctx, service, 7, principal, "http://localhost:8080/callback", "/")
+	_, state, err := manager.StartAuthorization(
+		ctx, service, 7, principal, "https://app.example.com/api/v1/mcp-oauth/callback", "/",
+	)
 	require.NoError(t, err)
 	stored, err := repo.GetClient(ctx, 7, "svc-1")
 	require.NoError(t, err)
@@ -95,7 +97,7 @@ func TestOAuthManagerKeepsTheRegisteredClientSecret(t *testing.T) {
 	require.Equal(t, "registered-client", stored.ClientID)
 	require.Equal(t, "registered-secret", stored.ClientSecret)
 
-	_, _, err = manager.CompleteAuthorization(ctx, state, "code")
+	_, err = manager.CompleteAuthorization(ctx, state, "code")
 	require.NoError(t, err)
 	require.Equal(t, "registered-secret", tokenRequestSecret)
 

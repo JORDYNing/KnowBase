@@ -8,13 +8,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/application/access"
-	filesvc "github.com/Tencent/WeKnora/internal/application/service/file"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/storageurl"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/application/access"
+	filesvc "github.com/JORDYNing/KnowBase/internal/application/service/file"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/storageurl"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -153,10 +153,6 @@ func (r *resourceURLResolver) boundKnowledgeBases(reference string) []string {
 	return origins.KnowledgeBaseIDs
 }
 
-// knowledgeBaseScope authorizes one KB for this endpoint. A restricted endpoint
-// accepts only its allowlist; an unrestricted one accepts any KB the caller can
-// view, which covers the shared KBs `ask` reaches through the agent's own KB
-// selection. Owned and shared KBs alike go through the same viewer grant.
 func (r *resourceURLResolver) knowledgeBaseScope(kbID string) *resourceKBScope {
 	if scope, ok := r.kbs[kbID]; ok {
 		return scope
@@ -170,7 +166,7 @@ func (r *resourceURLResolver) knowledgeBaseScope(kbID string) *resourceKBScope {
 	if err != nil || kb == nil {
 		return scope
 	}
-	grant, ctx, err := r.server.authorizeKB(r.ctx, kb, types.OrgRoleViewer)
+	grant, ctx, err := r.server.authorizeKB(r.ctx, kb, types.KBPermissionRead)
 	if err != nil {
 		logResourceAccessError(r.ctx, "resolve grant", kbID, err)
 		return scope
@@ -189,8 +185,6 @@ func logResourceAccessError(ctx context.Context, step, kbID string, err error) {
 	logger.Warnf(ctx, "[MCP] resource URL %s failed for knowledge base %s: %v", step, kbID, err)
 }
 
-// fileService opens the owner's storage. ctx comes from authorizeKB, so it
-// already carries the owner's TenantInfo for shared knowledge bases.
 func (r *resourceURLResolver) fileService(ctx context.Context, file access.FileAccess) interfaces.FileService {
 	tenant, _ := types.TenantInfoFromContext(ctx)
 	if tenant == nil || tenant.ID != file.OwnerTenantID {

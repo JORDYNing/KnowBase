@@ -2,17 +2,17 @@
 Copyright 2025 Tencent
 SPDX-License-Identifier: MIT
 
-Ingress resource for WeKnora.
+Ingress resource for Gamelib.
 Routes /api to backend, / to frontend.
 */}}
 {{- if .Values.ingress.enabled }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "weknora.fullname" . }}
+  name: {{ include "gamelib.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "weknora.componentLabels" (dict "component" "ingress" "context" .) | nindent 4 }}
+    {{- include "gamelib.componentLabels" (dict "component" "ingress" "context" .) | nindent 4 }}
   {{- with .Values.ingress.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
@@ -38,7 +38,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: app
+                name: {{ include "gamelib.serviceName" (dict "component" "app" "context" .) | quote }}
                 port:
                   name: http
           # Frontend routes - catch-all
@@ -46,7 +46,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: frontend
+                name: {{ include "gamelib.serviceName" (dict "component" "frontend" "context" .) | quote }}
                 port:
                   name: http
 {{- end }}

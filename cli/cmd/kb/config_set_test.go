@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	"github.com/Tencent/WeKnora/cli/internal/prompt"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/prompt"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 type fakeInitSvc struct {
@@ -90,6 +90,7 @@ func TestKBConfigSet_WriteSucceedsReadbackFails(t *testing.T) {
 		Data sdk.KBModelConfigView `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(out.Bytes(), &env))
+	assert.Contains(t, out.String(), "read-back unavailable")
 	assert.Equal(t, "model_emb", env.Data.Embedding.ModelName, "falls back to applied config when read-back fails")
 }
 
@@ -103,7 +104,7 @@ func (s *readbackErrSvc) GetInitializationConfig(_ context.Context, _ string) (*
 // keyed off the sub's own name (unlike withRootHarnessKB which is hardcoded to
 // `update`).
 func withRootKB(sub *cobra.Command, args ...string) *cobra.Command {
-	root := &cobra.Command{Use: "weknora"}
+	root := &cobra.Command{Use: "gamelib"}
 	pf := root.PersistentFlags()
 	pf.BoolP("yes", "y", false, "")
 	pf.String("format", "", "")

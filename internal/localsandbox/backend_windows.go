@@ -3,8 +3,8 @@
 package localsandbox
 
 import (
-	"github.com/Tencent/WeKnora/internal/localsandbox/core"
-	"github.com/Tencent/WeKnora/internal/localsandbox/winhost"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox/core"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox/winhost"
 )
 
 func NewBackend() (core.Backend, error) { return winhost.New() }

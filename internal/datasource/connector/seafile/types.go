@@ -1,4 +1,4 @@
-// Package seafile implements the WeKnora data source connector for Seafile
+// Package seafile implements the Gamelib data source connector for Seafile
 // Server (community edition 10.0.1, api2). A data source selects nodes of a
 // single library; the connector scans the selected scope one directory level
 // at a time, downloads files through the two-step link + fileserver flow and
@@ -13,8 +13,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Tencent/WeKnora/internal/datasource"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/datasource"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // config is the parsed credential set. The selection lives entirely in

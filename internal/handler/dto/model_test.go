@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/models/providers"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models/providers"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -373,5 +373,34 @@ func TestNewModelResponseReportsEmbeddingInputModalities(t *testing.T) {
 			assert.Equal(t, tc.image, slices.Contains(caps.Input, "image"), "input=%v", caps.Input)
 			assert.Empty(t, caps.ThinkingLevels, "an embedding model does not think")
 		})
+	}
+}
+
+func TestModelResponseReportsUnavailableWithoutChangingStoredRow(t *testing.T) {
+	m := &types.Model{ID: "saved-model", Name: "saved-model", Type: types.ModelTypeKnowledgeQA,
+		Source: types.ModelSourceRemote, Status: types.ModelStatusActive,
+		Parameters: types.ModelParameters{Provider: "retired-cloud-provider", BaseURL: "https://example.com/v1", AppID: "keep-id", AppSecret: "keep-secret"},
+	}
+	before, err := json.Marshal(m)
+	require.NoError(t, err)
+	detail := NewModelResponse(adminContext(), m)
+	require.False(t, detail.Available)
+	require.Contains(t, detail.UnavailableReason, "不可用，请重新配置")
+	list := NewModelResponses(adminContext(), []*types.Model{m})
+	require.Len(t, list, 1)
+	require.Equal(t, detail, list[0])
+	after, err := json.Marshal(m)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
+func TestModelResponseAllowsGenericAndLegacyInference(t *testing.T) {
+	for _, provider := range []string{"generic", ""} {
+		m := &types.Model{Name: "custom", Type: types.ModelTypeKnowledgeQA, Source: types.ModelSourceRemote,
+			Parameters: types.ModelParameters{Provider: provider, BaseURL: "https://example.com/v1"},
+		}
+		resp := NewModelResponse(adminContext(), m)
+		require.True(t, resp.Available)
+		require.Empty(t, resp.UnavailableReason)
 	}
 }

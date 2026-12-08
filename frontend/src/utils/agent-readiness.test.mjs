@@ -3,7 +3,6 @@ import test from 'node:test'
 import {
   agentHasConfiguredChatModel,
   agentRequiresRerankModel,
-  canLocallyConfigureAgent,
   getAgentNotReadyReasonKeys,
   resolveAgentNotReadySection,
   resolveAgentNotReadyHighlight,
@@ -74,10 +73,20 @@ test('does not require rerank for wiki-only tools', () => {
 })
 
 test('matches backend default-tool behavior', () => {
+  // Never set: the backend's default tools, which include search_knowledge.
+  assert.equal(agentRequiresRerankModel({
+    kb_selection_mode: 'all',
+    allowed_tools: undefined,
+  }), true)
+  assert.equal(agentRequiresRerankModel({
+    kb_selection_mode: 'all',
+    allowed_tools: null,
+  }), true)
+  // Empty: no built-in tools, so nothing calls the reranker.
   assert.equal(agentRequiresRerankModel({
     kb_selection_mode: 'all',
     allowed_tools: [],
-  }), true)
+  }), false)
   assert.equal(agentRequiresRerankModel({
     kb_selection_mode: 'none',
     allowed_tools: [],
@@ -104,7 +113,7 @@ test('getAgentNotReadyReasonKeys flags missing chat model', () => {
   assert.deepEqual(getAgentNotReadyReasonKeys(
     {},
     [{ id: 'chat-1', type: 'KnowledgeQA' }],
-    { isAgentMode: false, isSharedAgent: false },
+    { isAgentMode: false },
   ), ['summary_model'])
 })
 
@@ -112,24 +121,24 @@ test('getAgentNotReadyReasonKeys requires rerank only in agent mode with KB sear
   assert.deepEqual(getAgentNotReadyReasonKeys(
     { kb_selection_mode: 'all', allowed_tools: ['search_knowledge'] },
     [{ id: 'chat-1', type: 'KnowledgeQA' }, { id: 'rerank-1', type: 'Rerank' }],
-    { isAgentMode: true, isSharedAgent: false },
+    { isAgentMode: true },
   ), ['summary_model', 'rerank_model'])
   assert.deepEqual(getAgentNotReadyReasonKeys(
     { kb_selection_mode: 'all', allowed_tools: ['knowledge_search'] },
     [{ id: 'chat-1', type: 'KnowledgeQA' }, { id: 'rerank-1', type: 'Rerank' }],
-    { isAgentMode: true, isSharedAgent: false },
+    { isAgentMode: true },
   ), ['summary_model', 'rerank_model'])
 })
 
-test('getAgentNotReadyReasonKeys does not treat current shared context as shared without sourceTenantId', () => {
+test('getAgentNotReadyReasonKeys validates configured chat models against the current workspace', () => {
   assert.deepEqual(getAgentNotReadyReasonKeys(
     { model_id: 'deleted-chat' },
     [{ id: 'chat-1', type: 'KnowledgeQA' }],
-    { isAgentMode: false, isSharedAgent: false },
+    { isAgentMode: false },
   ), ['summary_model'])
 })
 
-test('getAgentNotReadyReasonKeys treats empty allowed_tools as ready via backend defaults', () => {
+test('getAgentNotReadyReasonKeys treats an empty allowed_tools with a rerank model as ready', () => {
   assert.deepEqual(getAgentNotReadyReasonKeys(
     {
       model_id: 'chat-1',
@@ -138,12 +147,17 @@ test('getAgentNotReadyReasonKeys treats empty allowed_tools as ready via backend
       allowed_tools: [],
     },
     [{ id: 'chat-1', type: 'KnowledgeQA' }, { id: 'rerank-1', type: 'Rerank' }],
-    { isAgentMode: true, isSharedAgent: false },
+    { isAgentMode: true },
   ), [])
 })
 
-test('canLocallyConfigureAgent is false for shared agents', () => {
-  assert.equal(canLocallyConfigureAgent('42'), false)
-  assert.equal(canLocallyConfigureAgent(undefined), true)
-  assert.equal(canLocallyConfigureAgent(''), true)
+test('retired model providers make their saved agent configuration unready without removing IDs', () => {
+  const config = { model_id: 'retired-chat', rerank_model_id: 'retired-rerank', kb_selection_mode: 'all', allowed_tools: ['search_knowledge'] }
+  const models = [
+    { id: 'retired-chat', type: 'KnowledgeQA', available: false },
+    { id: 'retired-rerank', type: 'Rerank', available: false },
+  ]
+  assert.equal(agentHasConfiguredChatModel(config, models), false)
+  assert.deepEqual(getAgentNotReadyReasonKeys(config, models, { isAgentMode: true }), ['summary_model', 'rerank_model'])
+  assert.equal(config.model_id, 'retired-chat')
 })

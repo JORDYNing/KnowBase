@@ -5,10 +5,12 @@ on:
     branches:
       - main
     paths:
+      - "VERSION"
       - "helm/**"
       - ".github/workflows/helm.yml"
   pull_request:
     paths:
+      - "VERSION"
       - "helm/**"
       - ".github/workflows/helm.yml"
 
@@ -30,6 +32,16 @@ jobs:
       - name: Lint chart
         run: helm lint ./helm
 
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Verify App rollout and storage examples
+        run: |
+          python -m pip install PyYAML
+          python -m unittest discover -s helm/tests -v
+
       - name: Verify application image tags
         shell: bash
         run: |
@@ -38,7 +50,7 @@ jobs:
           render_image() {
             local template="$1"
             shift
-            helm template weknora ./helm \
+            helm template gamelib ./helm \
               --show-only "$template" \
               --set secrets.dbPassword=test \
               --set secrets.redisPassword=test \
@@ -52,11 +64,12 @@ jobs:
           docreader_image="$(render_image templates/docreader.yaml)"
           app_tag="${app_image##*:}"
 
+          test "$app_tag" = "v$(cat VERSION)"
           test "${frontend_image##*:}" = "$app_tag"
           test "${docreader_image##*:}" = "$app_tag"
 
           frontend_override="$(render_image templates/frontend.yaml --set frontend.image.tag=ui-test)"
           docreader_override="$(render_image templates/docreader.yaml --set docreader.image.tag=reader-test)"
 
-          test "$frontend_override" = "wechatopenai/weknora-ui:ui-test"
-          test "$docreader_override" = "wechatopenai/weknora-docreader:reader-test"
+          test "$frontend_override" = "knowbase/frontend:ui-test"
+          test "$docreader_override" = "knowbase/docreader:reader-test"

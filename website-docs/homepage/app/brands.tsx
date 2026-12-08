@@ -14,6 +14,7 @@ export const dataSources: Integration[] = [
   { name: "Notion", logo: "notion.ico" },
   { name: "语雀", logo: "yuque.ico" },
   { name: "RSS", logo: "rss.svg" },
+  { name: "Seafile", logo: "seafile.png" },
 ];
 
 export const clients: Integration[] = [
@@ -27,7 +28,6 @@ export const clients: Integration[] = [
   { name: "MCP Server", logo: "mcp.svg" },
   { name: "API", icon: "code" },
   { name: "CLI", icon: "terminal" },
-  { name: "DeepSeek Harness", logo: "deepseek-color.svg" },
 ];
 
 export const modelProviders: Integration[] = [

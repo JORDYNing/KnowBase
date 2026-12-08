@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -158,7 +158,7 @@ func TestResourceCatalogListReferencesByOwner(t *testing.T) {
 // insert a capability row; a live one must be reused instead.
 func TestResourceCatalogReusesLiveAccessGrant(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
 	catalog, db := newResourceCatalogForTest(t)
 	ctx := context.Background()
 	ref, err := catalog.Register(ctx, 9, "local://9/exports/a.png", interfaces.ResourceRegistration{})
@@ -182,7 +182,7 @@ func TestResourceCatalogReusesLiveAccessGrant(t *testing.T) {
 // Two resources must never share a grant.
 func TestResourceCatalogGrantsArePerResource(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
 	catalog, _ := newResourceCatalogForTest(t)
 	ctx := context.Background()
 	first, err := catalog.Register(ctx, 9, "local://9/exports/a.png", interfaces.ResourceRegistration{})
@@ -201,7 +201,7 @@ func TestResourceCatalogGrantsArePerResource(t *testing.T) {
 // the same value and a fresh insert would revive the access it just lost.
 func TestResourceCatalogDoesNotReviveRevokedGrant(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
 	catalog, db := newResourceCatalogForTest(t)
 	ctx := context.Background()
 	ref, err := catalog.Register(ctx, 9, "local://9/exports/a.png", interfaces.ResourceRegistration{})
@@ -245,4 +245,51 @@ func TestResourceCatalogRejectsUnsupportedPhysicalPath(t *testing.T) {
 	catalog, _ := newResourceCatalogForTest(t)
 	_, err := catalog.Register(context.Background(), 7, "https://example.com/a.png", interfaces.ResourceRegistration{})
 	require.ErrorContains(t, err, "unsupported provider")
+}
+
+// Register deduplicates by physical location only. Content is a second identity
+// the extractor needs: the same image pulled from two pages is written to two
+// paths, and only the payload hash can tell that it is one stored object.
+func TestResourceCatalogReuseByContentHashIsScopedToTenant(t *testing.T) {
+	catalog, _ := newResourceCatalogForTest(t)
+	ctx := context.Background()
+	ref, err := catalog.Register(ctx, 7, "local://7/exports/a.png", interfaces.ResourceRegistration{
+		Kind:        "image",
+		ContentHash: "hash-a",
+	})
+	require.NoError(t, err)
+
+	reused, ok, err := catalog.ReuseByContentHash(ctx, 7, "hash-a")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, ref, reused)
+
+	for label, tenantID := range map[string]uint64{"other tenant": 8, "zero tenant": 0} {
+		reused, ok, err = catalog.ReuseByContentHash(ctx, tenantID, "hash-a")
+		require.NoError(t, err, label)
+		require.Falsef(t, ok, "case %s", label)
+		require.Emptyf(t, reused, "case %s", label)
+	}
+
+	_, ok, err = catalog.ReuseByContentHash(ctx, 7, "hash-missing")
+	require.NoError(t, err)
+	require.False(t, ok)
+}
+
+// A temporary resource is scratch storage that its owner may delete at any
+// time; aliasing a long-lived reference onto it would let that cleanup remove
+// bytes the reusable caller still serves.
+func TestResourceCatalogReuseByContentHashSkipsTemporaryResources(t *testing.T) {
+	catalog, _ := newResourceCatalogForTest(t)
+	ctx := context.Background()
+	_, err := catalog.Register(ctx, 7, "local://7/tmp/a.png", interfaces.ResourceRegistration{
+		Kind:        "image",
+		ContentHash: "hash-temp",
+		Temporary:   true,
+	})
+	require.NoError(t, err)
+
+	_, ok, err := catalog.ReuseByContentHash(ctx, 7, "hash-temp")
+	require.NoError(t, err)
+	require.False(t, ok)
 }

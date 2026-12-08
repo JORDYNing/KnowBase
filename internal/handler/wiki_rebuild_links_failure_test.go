@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -28,7 +28,6 @@ func newRebuildLinksHandler(t *testing.T) (*gin.Engine, *gorm.DB, interfaces.Wik
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&types.WikiFolder{}, &types.WikiPage{}, &types.WikiPageRevision{}))
 
-	ctx := context.Background()
 	repo := repository.NewWikiPageRepository(db)
 	now := time.Now()
 	for _, page := range []*types.WikiPage{
@@ -42,11 +41,11 @@ func newRebuildLinksHandler(t *testing.T) (*gin.Engine, *gorm.DB, interfaces.Wik
 		page.Version = 1
 		page.CreatedAt = now
 		page.UpdatedAt = now
-		require.NoError(t, repo.Create(ctx, page))
+		require.NoError(t, db.Create(page).Error)
 	}
 
 	handler := &WikiPageHandler{
-		wikiService: service.NewWikiPageService(repo, nil, nil, nil, nil, nil),
+		wikiService: service.NewWikiPageService(repo, nil, nil, nil, nil),
 		kbService: &stubKBService{get: func(_ context.Context, id string) (*types.KnowledgeBase, error) {
 			return &types.KnowledgeBase{
 				ID:               id,

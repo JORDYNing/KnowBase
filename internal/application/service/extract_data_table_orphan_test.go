@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/application/service/retriever"
-	"github.com/Tencent/WeKnora/internal/middleware/asynqdl"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/models/embedding"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/application/service/retriever"
+	"github.com/JORDYNing/KnowBase/internal/middleware/asynqdl"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/models/embedding"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/require"
 )
@@ -187,7 +187,7 @@ func TestDataTableSummaryHandleProcessesLiveKnowledgeAfterResourcePreparation(t 
 	worker := &DataTableSummaryService{
 		knowledgeService:     f.svc,
 		knowledgeBaseService: f.kbs,
-		tenantService:        NewTenantService(f.tenants, nil),
+		tenantService:        NewTenantService(f.tenants, nil, nil),
 		modelService:         tableSummaryUnusedModels{},
 		retrieveEngine:       retriever.NewRetrieveEngineRegistry(nil, nil),
 		fileService:          tableSummaryUnavailableFile{err: fileErr},

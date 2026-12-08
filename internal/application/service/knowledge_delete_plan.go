@@ -3,10 +3,10 @@ package service
 import (
 	"context"
 
-	"github.com/Tencent/WeKnora/internal/application/access"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/access"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 type knowledgeCleanupKey struct{}
@@ -72,12 +72,14 @@ func deleteReferencedKnowledge(
 }
 
 type knowledgeDeletePlan struct {
-	ctx       context.Context
-	ids       []string
-	knowledge []*types.Knowledge
-	kbs       map[string]*types.KnowledgeBase
-	files     map[string]interfaces.FileService
-	imageInfo []interfaces.ChunkImageInfo
+	// A datasource replacement already soft-deleted the old row atomically.
+	rowsDeleted bool
+	ctx         context.Context
+	ids         []string
+	knowledge   []*types.Knowledge
+	kbs         map[string]*types.KnowledgeBase
+	files       map[string]interfaces.FileService
+	imageInfo   []interfaces.ChunkImageInfo
 }
 
 func (s *knowledgeService) planKnowledgeDelete(ctx context.Context, ids []string) (*knowledgeDeletePlan, error) {

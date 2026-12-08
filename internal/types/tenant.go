@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 	"gorm.io/gorm"
 )
 
@@ -102,12 +102,14 @@ type Tenant struct {
 	StorageUsed int64 `yaml:"storage_used"        json:"storage_used"        gorm:"default:0"`
 	// Global Context configuration for this workspace (default for all sessions)
 	ContextConfig *ContextConfig `yaml:"context_config"      json:"context_config"      gorm:"type:jsonb"`
+	// YouTube transcript import destination and network configuration.
+	YouTubeTranscriptConfig *YouTubeTranscriptConfig `yaml:"youtube_transcript_config" json:"-" gorm:"column:youtube_transcript_config;type:jsonb"`
 	// Global WebSearch configuration for this workspace
 	WebSearchConfig *WebSearchConfig `yaml:"web_search_config"   json:"web_search_config"   gorm:"type:jsonb"`
 	// Parser engine config overrides (MinerU endpoint, API key, etc.). Used when parsing documents; overrides env.
 	ParserEngineConfig *ParserEngineConfig `yaml:"parser_engine_config" json:"parser_engine_config" gorm:"type:jsonb"`
-	// Credentials config: third-party provider credentials (e.g. WeKnoraCloud AppID/AppSecret)
-	Credentials *CredentialsConfig `yaml:"credentials" json:"credentials" gorm:"type:jsonb"`
+	// Credentials preserves opaque retired provider data.
+	Credentials *CredentialsConfig `yaml:"-" json:"-" gorm:"type:jsonb"`
 	// Storage engine config: parameters for Local, MinIO, COS. Used for document/file storage and docreader.
 	StorageEngineConfig *StorageEngineConfig `yaml:"storage_engine_config" json:"storage_engine_config" gorm:"type:jsonb"`
 	// DefaultStorageBackendID is the workspace default concrete storage instance.
@@ -118,6 +120,10 @@ type Tenant struct {
 	RetrievalConfig *RetrievalConfig `yaml:"retrieval_config" json:"retrieval_config" gorm:"type:jsonb"`
 	// Memory config: workspace switch for cross-session long-term memory
 	MemoryConfig *MemoryConfig `yaml:"memory_config" json:"memory_config" gorm:"type:jsonb"`
+	// Assistant config: display name and access ceiling of the Gamelib assistant
+	AssistantConfig *AssistantConfig `yaml:"assistant_config" json:"assistant_config" gorm:"type:jsonb"`
+	// Default settings: the workspace's default model for each type and purpose
+	DefaultSettings *DefaultSettings `yaml:"default_settings" json:"default_settings" gorm:"type:jsonb"`
 	// API principal config: controls how X-API-Key requests map to terminal principals.
 	APIPrincipalConfig *APIPrincipalConfig `yaml:"api_principal_config" json:"-" gorm:"type:jsonb"`
 	// Creation time
@@ -180,19 +186,10 @@ func (c *RetrieverEngines) Scan(value interface{}) error {
 	return nil
 }
 
-// CredentialsConfig holds third-party provider credentials at the tenant level.
-// Stored as a single JSONB column; each provider is a nested object so new
-// providers can be added without schema changes.
-type CredentialsConfig struct {
-	WeKnoraCloud *WeKnoraCloudCredentials `json:"weknoracloud,omitempty"`
-}
-
-// WeKnoraCloudCredentials stores WeKnoraCloud AppID and AppSecret.
-// AppSecret is AES-256 encrypted before persisting to database.
-type WeKnoraCloudCredentials struct {
-	AppID     string `json:"app_id"`
-	AppSecret string `json:"app_secret"`
-}
+// CredentialsConfig preserves retired tenant credentials as opaque JSON.
+// It is never returned by public APIs or used to authenticate model requests.
+// Keeping its SQL value prevents unrelated tenant updates from destroying data.
+type CredentialsConfig map[string]json.RawMessage
 
 type APIPrincipalMode string
 
@@ -251,54 +248,30 @@ func (c *APIPrincipalConfig) Scan(value interface{}) error {
 	return nil
 }
 
-// GetWeKnoraCloud returns the WeKnoraCloud credentials, or nil if not configured.
-func (c *CredentialsConfig) GetWeKnoraCloud() *WeKnoraCloudCredentials {
-	if c == nil || c.WeKnoraCloud == nil {
-		return nil
-	}
-	if c.WeKnoraCloud.AppID == "" || c.WeKnoraCloud.AppSecret == "" {
-		return nil
-	}
-	return c.WeKnoraCloud
-}
-
-// Value implements the driver.Valuer interface for CredentialsConfig
+// Value implements driver.Valuer without changing preserved credential data.
 func (c *CredentialsConfig) Value() (driver.Value, error) {
 	if c == nil {
 		return nil, nil
 	}
-	cp := *c
-	if cp.WeKnoraCloud != nil && cp.WeKnoraCloud.AppSecret != "" {
-		if key := utils.GetAESKey(); key != nil {
-			if encrypted, err := utils.EncryptAESGCM(cp.WeKnoraCloud.AppSecret, key); err == nil {
-				cp.WeKnoraCloud = &WeKnoraCloudCredentials{AppID: cp.WeKnoraCloud.AppID, AppSecret: encrypted}
-			}
-		}
-	}
-	return json.Marshal(cp)
+	return json.Marshal(c)
 }
 
-// Scan implements the sql.Scanner interface for CredentialsConfig
+// Scan keeps retired provider data opaque; it is not decrypted or consumed.
 func (c *CredentialsConfig) Scan(value interface{}) error {
 	if value == nil {
+		*c = nil
 		return nil
 	}
-	b, ok := value.([]byte)
-	if !ok {
-		return nil
+	var data []byte
+	switch value := value.(type) {
+	case []byte:
+		data = value
+	case string:
+		data = []byte(value)
+	default:
+		return fmt.Errorf("credentials: unsupported SQL value %T", value)
 	}
-	if err := json.Unmarshal(b, c); err != nil {
-		return err
-	}
-	if c.WeKnoraCloud != nil {
-		if plain, ok := utils.DecryptStoredSecretLenient(c.WeKnoraCloud.AppSecret); ok {
-			c.WeKnoraCloud.AppSecret = plain
-		} else {
-			log.Printf("[crypto] tenant credentials we_knora_cloud.app_secret: decrypt failed (SYSTEM_AES_KEY missing/rotated?), treating as unconfigured")
-			c.WeKnoraCloud.AppSecret = ""
-		}
-	}
-	return nil
+	return json.Unmarshal(data, c)
 }
 
 // ParserEngineConfig holds tenant-level overrides for document parser engines (e.g. MinerU endpoint, API key).
@@ -315,6 +288,7 @@ type ParserEngineConfig struct {
 	MinerUTier         string `json:"mineru_tier,omitempty"`           // 4.0+：flash/basic/standard/advanced，空为服务端默认
 	// 以下 backend、vLLM、公式/表格、语言参数仅对 3.x 及更早版本生效。
 	MinerUModel         string `json:"mineru_model,omitempty"`          // backend: pipeline, vlm-*, hybrid-*
+	MinerUEffort        string `json:"mineru_effort,omitempty"`         // hybrid: medium/high; empty = server default
 	MinerUVLMServerURL  string `json:"mineru_vlm_server_url,omitempty"` // vLLM 服务器地址 (vlm-http-client / hybrid-http-client)
 	MinerUEnableFormula *bool  `json:"mineru_enable_formula,omitempty"`
 	MinerUEnableTable   *bool  `json:"mineru_enable_table,omitempty"`
@@ -411,6 +385,9 @@ func (c *ParserEngineConfig) ToOverridesMap() map[string]string {
 	}
 	if c.MinerUModel != "" {
 		m["mineru_model"] = c.MinerUModel
+	}
+	if c.MinerUEffort != "" {
+		m["mineru_effort"] = c.MinerUEffort
 	}
 	if c.MinerUVLMServerURL != "" {
 		m["mineru_vlm_server_url"] = c.MinerUVLMServerURL
@@ -643,7 +620,7 @@ type TenantSandboxConfig struct {
 	DefaultTimeoutSec int `json:"default_timeout_sec,omitempty"`
 
 	// TerminalIdleDisconnectSec is how long an interactive terminal or
-	// desktop may go without user activity before WeKnora closes the
+	// desktop may go without user activity before Gamelib closes the
 	// connection so the sandbox can pause on its provider TTL. Terminal
 	// counts keystrokes and PTY output; desktop counts mouse and keyboard.
 	// 0 uses the built-in default (15 minutes). Not an identity field.
@@ -685,7 +662,20 @@ type TenantSandboxConfig struct {
 	// SkillRolloutNextTurn rebuild on the next chat turn. SkillRolloutNewSession
 	// leaves those sandboxes on the previous image; only sessions that start
 	// afterwards boot the new snapshot.
+	// User allocation always keeps existing shared machines, regardless of this setting.
 	SkillRollout string `json:"skill_rollout,omitempty"`
+
+	// AllocationMode decides how a session that has not yet used a sandbox
+	// of this config is placed: "session" (default) gives it a machine of its
+	// own, "user" lets one verified owner's sessions share a machine. A
+	// session never changes mode after its first use; see
+	// internal/sandbox/allocation.
+	AllocationMode string `json:"allocation_mode,omitempty"`
+
+	// UserSandboxEmptyRetentionDays is how long a user machine with no live
+	// session is kept before the reclaim job deletes it. 0 means the default
+	// (7); values above 90 are rejected.
+	UserSandboxEmptyRetentionDays int `json:"user_sandbox_empty_retention_days,omitempty"`
 
 	// Network is the outbound/inbound network policy applied to every sandbox
 	// created from this config — chat sessions, skill installs and deep
@@ -735,7 +725,7 @@ type E2BSandboxConfig struct {
 	// "<port>-<sandboxID>.<sandbox_domain>" through public DNS and TLS, so it
 	// needs no value here. Self-hosted E2B-compatible control planes usually
 	// serve every sandbox from one gateway address and expect the sandbox
-	// authority in the Host header; setting this makes WeKnora dial the
+	// authority in the Host header; setting this makes Gamelib dial the
 	// gateway directly instead of requiring wildcard DNS and a certificate
 	// for the sandbox domain. An "http://" gateway also downgrades the
 	// data-plane scheme, which the E2B SDK otherwise pins to https.
@@ -754,16 +744,21 @@ type E2BSandboxConfig struct {
 //
 // The daemon endpoint is deliberately the only connection field, and TLS
 // material is referenced by path rather than stored here. Client certificates
-// are deployment infrastructure mounted onto the WeKnora host; keeping them
+// are deployment infrastructure mounted onto the Gamelib host; keeping them
 // out of the database keeps them out of backups, exports and API responses.
 type DockerSandboxConfig struct {
 	Image string `json:"image,omitempty"`
+
+	// MaxConcurrentTurns caps chat turns using this config within one app
+	// process. Zero preserves unrestricted operation. This is intended for
+	// single-instance deployments; it is not a distributed quota.
+	MaxConcurrentTurns int `json:"max_concurrent_turns,omitempty"`
 
 	// Host is the daemon endpoint in DOCKER_HOST form. Empty means the local
 	// unix socket.
 	Host string `json:"host,omitempty"`
 
-	// TLSCertPath is a directory on the WeKnora host containing ca.pem,
+	// TLSCertPath is a directory on the Gamelib host containing ca.pem,
 	// cert.pem and key.pem. Required when Host is a TCP endpoint.
 	TLSCertPath string `json:"tls_cert_path,omitempty"`
 
@@ -808,7 +803,7 @@ type VolumeMountConfig struct {
 	Enabled bool `json:"enabled"`
 
 	// MountPath is the sandbox-internal path where the volume is mounted.
-	// Default: /weknora/tenant/skills (customizable per use case).
+	// Default: /gamelib/tenant/skills (customizable per use case).
 	MountPath string `json:"mount_path,omitempty"`
 
 	// Provider identifies the volume backend. Currently "e2b" or "cube".
@@ -819,7 +814,7 @@ type VolumeMountConfig struct {
 	VolumeID string `json:"volume_id,omitempty"`
 
 	// VolumeName is the human-readable volume name, e.g.
-	// "weknora-tenant-<id>-skills".
+	// "gamelib-tenant-<id>-skills".
 	VolumeName string `json:"volume_name,omitempty"`
 
 	// VolumeOwnerFingerprint = sha256(provider + APIKey + APIURL).
@@ -838,14 +833,23 @@ const (
 	SkillRolloutNewSession = "new_session"
 )
 
+const (
+	// SandboxAllocationSession is one sandbox per session.
+	SandboxAllocationSession = "session"
+	// SandboxAllocationUser shares one sandbox across a user's sessions.
+	// allocation.ParseMode reads the same strings.
+	SandboxAllocationUser = "user"
+)
+
 // RebuildsExistingOnSkillChange reports whether an install or removal should
-// mark already-bound sandboxes stale. Unknown values fail toward rebuilding
-// so a corrupted row cannot pin every session on a retired image.
+// mark already-bound sandboxes stale. Shared user machines always keep their
+// current image. Unknown rollout values retain the per-session rebuild default.
 func (c *TenantSandboxConfig) RebuildsExistingOnSkillChange() bool {
 	if c == nil {
 		return true
 	}
-	return strings.TrimSpace(c.SkillRollout) != SkillRolloutNewSession
+	return strings.TrimSpace(c.AllocationMode) != SandboxAllocationUser &&
+		strings.TrimSpace(c.SkillRollout) != SkillRolloutNewSession
 }
 
 // SkillImageConfig is the pointer to the snapshot that carries the skills

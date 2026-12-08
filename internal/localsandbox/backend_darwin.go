@@ -5,9 +5,9 @@ package localsandbox
 import (
 	"context"
 
-	"github.com/Tencent/WeKnora/internal/localsandbox/core"
-	"github.com/Tencent/WeKnora/internal/localsandbox/seatbelt"
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox/core"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox/seatbelt"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 )
 
 // NewBackend returns the platform backend. The build tag on this file is the

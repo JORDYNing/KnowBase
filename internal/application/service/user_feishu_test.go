@@ -10,9 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/types"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	apprepo "github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 type feishuTestUserRepo struct {
@@ -107,7 +109,7 @@ func (r *feishuTestUserRepo) UpdateUser(_ context.Context, user *types.User) err
 	return nil
 }
 func (r *feishuTestUserRepo) DeleteUser(context.Context, string) error { return nil }
-func (r *feishuTestUserRepo) ListUsers(context.Context, int, int) ([]*types.User, error) {
+func (r *feishuTestUserRepo) ListUsers(context.Context, string, int, int) ([]*types.User, error) {
 	return nil, nil
 }
 func (r *feishuTestUserRepo) ListSystemAdmins(context.Context, int, int) ([]*types.User, int64, error) {
@@ -174,7 +176,7 @@ func TestGetFeishuAuthorizationURL(t *testing.T) {
 		Scopes:                []string{"contact:user.base:readonly"},
 		AuthorizationEndpoint: "https://accounts.feishu.cn/open-apis/authen/v1/authorize",
 	}}}
-	resp, err := svc.GetFeishuAuthorizationURL(context.Background(), "https://app.example/api/v1/auth/feishu/callback")
+	resp, err := svc.GetFeishuAuthorizationURL(context.Background(), "https://app.example/api/v1/auth/feishu/callback", "http://127.0.0.1:5173")
 	if err != nil {
 		t.Fatalf("GetFeishuAuthorizationURL: %v", err)
 	}
@@ -199,7 +201,7 @@ func TestGetFeishuAuthorizationURL(t *testing.T) {
 
 func TestGetFeishuAuthorizationURLDisabled(t *testing.T) {
 	svc := &userService{config: &config.Config{}}
-	_, err := svc.GetFeishuAuthorizationURL(context.Background(), "https://app.example/callback")
+	_, err := svc.GetFeishuAuthorizationURL(context.Background(), "https://app.example/callback", "")
 	if !errors.Is(err, ErrFeishuLoginDisabled) {
 		t.Fatalf("error = %v, want ErrFeishuLoginDisabled", err)
 	}
@@ -236,9 +238,10 @@ func TestLoginWithFeishuOpenIDHit(t *testing.T) {
 	defer server.Close()
 
 	svc := &userService{
-		userRepo:      repo,
-		tokenRepo:     &feishuTokenRepo{},
-		tenantService: &provisioningTenantService{},
+		userRepo:           repo,
+		joinRequestService: &feishuJoinRequestStub{},
+		tokenRepo:          &feishuTokenRepo{},
+		tenantService:      &provisioningTenantService{},
 		memberService: &membershipLookupService{byTenant: map[uint64]*types.TenantMember{
 			1: {TenantID: 1, Status: types.TenantMemberStatusActive, Role: types.TenantRoleOwner},
 		}},
@@ -274,9 +277,10 @@ func TestLoginWithFeishuEmailLink(t *testing.T) {
 	defer server.Close()
 
 	svc := &userService{
-		userRepo:      repo,
-		tokenRepo:     &feishuTokenRepo{},
-		tenantService: &provisioningTenantService{},
+		userRepo:           repo,
+		joinRequestService: &feishuJoinRequestStub{},
+		tokenRepo:          &feishuTokenRepo{},
+		tenantService:      &provisioningTenantService{},
 		memberService: &membershipLookupService{byTenant: map[uint64]*types.TenantMember{
 			2: {TenantID: 2, Status: types.TenantMemberStatusActive, Role: types.TenantRoleOwner},
 		}},
@@ -313,8 +317,9 @@ func TestLoginWithFeishuEmailConflict(t *testing.T) {
 	defer server.Close()
 
 	svc := &userService{
-		userRepo:  repo,
-		tokenRepo: &feishuTokenRepo{},
+		userRepo:           repo,
+		joinRequestService: &feishuJoinRequestStub{},
+		tokenRepo:          &feishuTokenRepo{},
 		config: &config.Config{FeishuLogin: &config.FeishuLoginConfig{
 			Enable: true, AppID: "id", AppSecret: "secret",
 			TokenEndpoint:    server.URL + "/token",
@@ -337,10 +342,11 @@ func TestLoginWithFeishuAutoProvisionNoEmail(t *testing.T) {
 	defer server.Close()
 
 	svc := &userService{
-		userRepo:      repo,
-		tokenRepo:     &feishuTokenRepo{},
-		tenantService: &provisioningTenantService{},
-		memberService: &membershipLookupService{},
+		userRepo:           repo,
+		joinRequestService: &feishuJoinRequestStub{},
+		tokenRepo:          &feishuTokenRepo{},
+		tenantService:      &provisioningTenantService{},
+		memberService:      &membershipLookupService{},
 		config: &config.Config{FeishuLogin: &config.FeishuLoginConfig{
 			Enable: true, AppID: "id", AppSecret: "secret",
 			TokenEndpoint:    server.URL + "/token",
@@ -364,4 +370,75 @@ func TestLoginWithFeishuAutoProvisionNoEmail(t *testing.T) {
 	if repo.createCalls == 0 {
 		t.Fatalf("expected CreateUser via Register")
 	}
+}
+
+func (r *feishuTestUserRepo) BindFeishuIdentity(ctx context.Context, userID, openID string) (*types.User, error) {
+	user, err := r.GetUserByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if user.FeishuOpenID != "" && user.FeishuOpenID != openID {
+		return nil, apprepo.ErrFeishuIdentityAlreadyBound
+	}
+	user.FeishuOpenID = openID
+	if err := r.UpdateUser(ctx, user); err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+func (r *feishuTestUserRepo) UpdateFeishuAvatar(ctx context.Context, userID, openID, avatar string) error {
+	user, err := r.GetUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if user.FeishuOpenID != openID {
+		return apprepo.ErrFeishuIdentityAlreadyBound
+	}
+	user.Avatar = avatar
+	return r.UpdateUser(ctx, user)
+}
+
+type feishuJoinRequestStub struct {
+	interfaces.TenantJoinRequestService
+	email  string
+	userID string
+	err    error
+}
+
+func (s *feishuJoinRequestStub) EnsureFeishuApplication(_ context.Context, user *types.User, email string) error {
+	s.email = email
+	s.userID = user.ID
+	return s.err
+}
+func TestTeamFeishuVerifiedBootstrapEmailUsesEnterpriseFirst(t *testing.T) {
+	const ownerEmail = "owner@example.org"
+	for _, tt := range []struct {
+		info feishuUserInfoData
+		want string
+	}{
+		{feishuUserInfoData{EnterpriseEmail: "  OWNER@EXAMPLE.ORG ", Email: "other@example.com"}, ownerEmail},
+		{feishuUserInfoData{EnterpriseEmail: "other@example.com", Email: ownerEmail}, "other@example.com"},
+		{feishuUserInfoData{Email: " OWNER@EXAMPLE.ORG "}, ownerEmail},
+		{feishuUserInfoData{Name: ownerEmail}, ""},
+	} {
+		if got := feishuVerifiedEmail(&tt.info); got != tt.want {
+			t.Fatalf("verified email=%q want=%q", got, tt.want)
+		}
+	}
+}
+func TestTeamAlternativeLoginServicesDisabled(t *testing.T) {
+	svc := &userService{}
+	if _, err := svc.Login(context.Background(), &types.LoginRequest{}); !errors.Is(err, ErrAlternativeLoginDisabled) {
+		t.Fatalf("password login: %v", err)
+	}
+	if _, err := svc.GetOIDCAuthorizationURL(context.Background(), "https://example.com"); !errors.Is(err, ErrAlternativeLoginDisabled) {
+		t.Fatalf("OIDC URL: %v", err)
+	}
+	if _, err := svc.LoginWithOIDC(context.Background(), "code", "https://example.com", types.TenantProvisioningCreatePersonal, ""); !errors.Is(err, ErrAlternativeLoginDisabled) {
+		t.Fatalf("OIDC login: %v", err)
+	}
+}
+
+func (r *feishuTestUserRepo) SetUserActive(context.Context, string, string, bool) (*types.User, error) {
+	panic("unexpected SetUserActive call")
 }

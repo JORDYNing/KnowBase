@@ -24,9 +24,9 @@ func extractTenantIDFromPresignedURL(t *testing.T, presigned string) string {
 // shared resources resolve to the correct owning tenant's storage config.
 func TestLocalGetFileURL_TenantIDFromPath(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
 
-	svc := NewLocalFileService("/data/files", "https://weknora.example.com")
+	svc := NewLocalFileService("/data/files", "https://gamelib.example.com")
 
 	got, err := svc.GetFileURL(context.Background(), "local://7/abc/img.png")
 	require.NoError(t, err)

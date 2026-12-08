@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -32,7 +31,7 @@ func workspaceFixture(t *testing.T, projectDir string) WorkspaceResolver {
 	t.Helper()
 	base := t.TempDir()
 	return NewWorkspaceResolver(DirLayout{
-		SessionRoot: filepath.Join(base, "Documents", "WeKnora"),
+		SessionRoot: filepath.Join(base, "Documents", "Gamelib"),
 	}, fakeProjects{dir: projectDir})
 }
 
@@ -79,13 +78,19 @@ func TestResolveProjectWorkspaceIsSharedAcrossSessions(t *testing.T) {
 	require.Equal(t, a.Root, b.Root)
 }
 
-func TestResolveSessionWorkspaceCreatesDatedDirectory(t *testing.T) {
-	ws, err := workspaceFixture(t, "").Resolve(context.Background(), "session-abcdef123456")
+func TestResolveSessionWorkspaceSitsDirectlyUnderSessionRoot(t *testing.T) {
+	base := t.TempDir()
+	sessionRoot := filepath.Join(base, "Documents", "Gamelib")
+	r := NewWorkspaceResolver(DirLayout{SessionRoot: sessionRoot}, fakeProjects{})
+	ws, err := r.Resolve(context.Background(), "session-abcdef123456")
 	require.NoError(t, err)
 
 	require.Equal(t, WorkspaceSession, ws.Kind)
 	require.DirExists(t, ws.Root)
-	require.Contains(t, ws.Root, "session-")
+	resolvedRoot, err := filepath.EvalSymlinks(sessionRoot)
+	require.NoError(t, err)
+	require.Equal(t, resolvedRoot, filepath.Dir(ws.Root))
+	require.Equal(t, "session-"+sanitizeSegment("session-abcdef123456"), filepath.Base(ws.Root))
 	require.False(t, ws.ProtectGit)
 	require.NoDirExists(t, filepath.Join(ws.Root, "input"))
 	require.NoDirExists(t, filepath.Join(ws.Root, "output"))
@@ -96,7 +101,7 @@ func TestResolveSessionWorkspaceCreatesDatedDirectory(t *testing.T) {
 func TestResolveSessionWorkspaceHasNoSpacesInCreatedNames(t *testing.T) {
 	base := t.TempDir()
 	r := NewWorkspaceResolver(DirLayout{
-		SessionRoot: filepath.Join(base, "Documents", "WeKnora"),
+		SessionRoot: filepath.Join(base, "Documents", "Gamelib"),
 	}, fakeProjects{})
 
 	ws, err := r.Resolve(context.Background(), "session-abcdef123456")
@@ -122,7 +127,7 @@ func TestResolveRejectsEmptySessionID(t *testing.T) {
 
 func TestResolveFailsClosedWhenBoundProjectIsRevoked(t *testing.T) {
 	base := t.TempDir()
-	sessionRoot := filepath.Join(base, "Documents", "WeKnora")
+	sessionRoot := filepath.Join(base, "Documents", "Gamelib")
 	r := NewWorkspaceResolver(DirLayout{SessionRoot: sessionRoot}, revokedProjects{})
 
 	_, err := r.Resolve(context.Background(), "sess-revoked")
@@ -135,21 +140,27 @@ func TestResolveFailsClosedWhenBoundProjectIsRevoked(t *testing.T) {
 	}
 }
 
-func TestResolveSessionWorkspaceKeepsPathAfterMidnight(t *testing.T) {
-	base := t.TempDir()
-	r := NewWorkspaceResolver(DirLayout{
-		SessionRoot: filepath.Join(base, "Documents", "WeKnora"),
-	}, fakeProjects{}).(*workspaceResolver)
-
-	day1 := time.Date(2026, 9, 20, 23, 0, 0, 0, time.UTC)
-	r.now = func() time.Time { return day1 }
+func TestResolveSessionWorkspaceIsStable(t *testing.T) {
+	r := workspaceFixture(t, "")
 	first, err := r.Resolve(context.Background(), "sess-keep")
 	require.NoError(t, err)
-
-	r.now = func() time.Time { return day1.Add(2 * time.Hour) }
 	second, err := r.Resolve(context.Background(), "sess-keep")
 	require.NoError(t, err)
 	require.Equal(t, first.Root, second.Root)
+}
+
+func TestResolveSessionWorkspaceIgnoresPlantedSymlink(t *testing.T) {
+	base := t.TempDir()
+	sessionRoot := filepath.Join(base, "sessions")
+	outside := filepath.Join(base, "outside")
+	require.NoError(t, osMkdirAll(sessionRoot))
+	require.NoError(t, osMkdirAll(outside))
+	link := filepath.Join(sessionRoot, "session-"+sanitizeSegment("sess-link"))
+	require.NoError(t, os.Symlink(outside, link))
+
+	r := NewWorkspaceResolver(DirLayout{SessionRoot: sessionRoot}, fakeProjects{})
+	_, err := r.Resolve(context.Background(), "sess-link")
+	require.Error(t, err, "a symlink in place of the workspace must not be followed")
 }
 
 func TestResolveSessionWorkspaceUsesFullSessionID(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
 	"github.com/stretchr/testify/assert"
 )
 

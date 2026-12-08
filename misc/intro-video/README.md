@@ -1,4 +1,4 @@
-# WeKnora intro video
+# Gamelib intro video
 
 The source for the product intro video (about 1:52, 1920×1080 at 30 fps, English on-screen text, no audio). The whole video is one HTML page, `index.html`, which draws any moment from its timestamp. `render.mjs` steps through the timeline with headless Chromium and pipes the frames into ffmpeg.
 
@@ -10,7 +10,7 @@ Requires Node 18+, ffmpeg and a Chromium build for Playwright.
 cd misc/intro-video
 npm install
 npx playwright-core install chromium   # skip if CHROME_PATH points at a Chromium build
-npm run render                          # writes weknora-intro.mp4, takes a few minutes
+npm run render                          # writes gamelib-intro.mp4, takes a few minutes
 ```
 
 To check a few moments without rendering the whole video:
@@ -19,12 +19,20 @@ To check a few moments without rendering the whole video:
 npm run stills -- 9.5 22 57 81          # PNGs in stills/
 ```
 
-To preview in a browser, open `index.html?t=22` for one frame, or `index.html?play` to play from the start (`?play=40` starts at 40 s). Open it from the repository checkout, because the brand icons are loaded from `website-docs/homepage/public/docs/_home/brands/`.
+To preview in a browser, open `index.html`: it plays automatically and fits the window. Use `index.html?t=22` for a still frame, or `index.html?play=40` to start playing at 40 s (`?play` starts at the beginning). Open it from the repository checkout, because the brand icons are loaded from `website-docs/homepage/public/docs/_home/brands/`. The renderer explicitly opens `?t=0` to disable autoplay; at its 1920×1080 viewport the stage remains at its original size.
+
+For an independently hosted page, create a new output directory with the standard-library script:
+
+```bash
+python3 misc/intro-video/build-site.py /absolute/path/to/new-intro-site
+```
+
+Publish that directory as a whole. It contains the logo, shared brand icons and the Feishu icon from the frontend; it does not require access to the source checkout. The output directory must not already exist.
 
 For a README upload under GitHub's 10 MB attachment limit, re-encode:
 
 ```bash
-ffmpeg -i weknora-intro.mp4 -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -movflags +faststart weknora-intro-lite.mp4
+ffmpeg -i gamelib-intro.mp4 -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -movflags +faststart gamelib-intro-lite.mp4
 ```
 
 ## Structure
@@ -52,4 +60,4 @@ The product UI is rebuilt in HTML rather than screenshotted, so the text stays s
 - **Counts:** the model provider count in the ecosystem scene ("27 providers").
 - **Lists:** the data sources and channels, when integrations are added or removed.
 
-`assets/logo-light.png` and `assets/logo-dark.png` are generated from `docs/images/logo.png` by `make-logos.py` (needs Pillow).
+`assets/logo.png` is copied from the current homepage wordmark at `website-docs/homepage/public/docs/_home/brand/gamelib.png` by `make-logos.py` (Python standard library only). Dark scenes show a white version through CSS filters.

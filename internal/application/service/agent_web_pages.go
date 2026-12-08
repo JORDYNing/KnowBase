@@ -6,11 +6,11 @@ import (
 	"io"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/agent/tools"
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -121,8 +121,6 @@ func (s *agentService) registerWebPageFiles(
 			search.WithPageReader(fetch)
 		}
 	}
-	// The handler already pins session storage to its owner tenant, independently
-	// of a shared agent's provider/knowledge tenant.
 	tenantID, ok := types.SandboxTenantIDFromContext(ctx)
 	if !ok || tenantID == 0 || s.db == nil || sessionID == "" || messageID == "" {
 		return
@@ -152,8 +150,14 @@ func (s *agentService) registerWebPageFiles(
 		} else {
 			logger.Warnf(ctx, "Cannot attach saved web pages: read_file is registered by another tool")
 			fetch.WithPageSource(nil)
+			return
 		}
 	} else {
 		registry.RegisterTool(tools.NewReadFileTool(nil).WithWebPages(pages))
+	}
+	if rawSearch, err := registry.GetTool(tools.ToolSteamDBSearch); err == nil {
+		if search, ok := rawSearch.(*tools.SteamDBSearchTool); ok {
+			search.WithPageSource(pages)
+		}
 	}
 }

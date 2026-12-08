@@ -8,8 +8,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/models"
-	"github.com/Tencent/WeKnora/internal/models/providers"
+	"github.com/JORDYNing/KnowBase/internal/models"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/providers"
 )
 
 // Initialize is the application composition entry point. A failed deployment
@@ -44,6 +45,11 @@ func validateDefinition(v *Provider) error {
 		}
 	}
 	for _, entry := range v.Models() {
+		for protocol := range entry.AlternateCompat {
+			if !protocol.Known() || protocol == api.APIOllama {
+				return fmt.Errorf("model %s: unsupported alternate compat protocol %q", entry.ID, protocol)
+			}
+		}
 		name := entry.ID
 		if name == "" {
 			name = strings.ReplaceAll(entry.Match, "*", "snapshot")
@@ -75,4 +81,11 @@ func (e *UnsupportedModelError) Error() string {
 		e.Model,
 		e.Reason,
 	)
+}
+
+// ProviderUnavailableError refuses execution for a removed or unknown vendor.
+type ProviderUnavailableError struct{ Provider string }
+
+func (e *ProviderUnavailableError) Error() string {
+	return fmt.Sprintf("model provider %q is unavailable; reconfigure this model (不可用，请重新配置)", e.Provider)
 }

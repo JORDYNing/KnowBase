@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // KBTransferOperation selects the source and destination permission contract.
@@ -44,12 +44,12 @@ func WithKBTransfer(
 	if err := transferAPIScope(ctx, source.ID, target.ID, operation, create); err != nil {
 		return ctx, err
 	}
-	required := types.OrgRoleViewer
+	required := types.KBPermissionRead
 	if operation == KBTransferMove {
-		required = types.OrgRoleEditor
+		required = types.KBPermissionWrite
 	}
 	if !HasKBGrant(ctx, source.ID, source.TenantID, required) ||
-		(!create && !HasKBGrant(ctx, target.ID, target.TenantID, types.OrgRoleEditor)) {
+		(!create && !HasKBGrant(ctx, target.ID, target.TenantID, types.KBPermissionWrite)) {
 		return ctx, ErrForbidden
 	}
 	return withTransferGrant(ctx, source, target, operation, taskID, create, false), nil
@@ -94,13 +94,13 @@ func withTransferGrant(
 		operation: operation,
 		create:    create,
 	}
-	required := types.OrgRoleViewer
+	required := types.KBPermissionRead
 	if operation == KBTransferMove {
-		required = types.OrgRoleEditor
+		required = types.KBPermissionWrite
 	}
 	ctx = context.WithValue(ctx, types.KBGrantsContextKey, []kbGrant{
 		{caller: caller, kbID: source.ID, tenantID: source.TenantID, permission: required, task: task},
-		{caller: caller, kbID: target.ID, tenantID: target.TenantID, permission: types.OrgRoleEditor, task: task},
+		{caller: caller, kbID: target.ID, tenantID: target.TenantID, permission: types.KBPermissionWrite, task: task},
 	})
 	return context.WithValue(ctx, types.KBTransferContextKey, grant)
 }
@@ -209,19 +209,24 @@ func ValidateKBTransferCompatibility(
 	if (operation == KBTransferClone || mode == "reuse_vectors") && !source.SharesStoreWith(target) {
 		return fmt.Errorf("source and target knowledge bases use different vector stores; use reparse mode for moves")
 	}
-	// A move retains file paths too, so resolving them through another storage
-	// instance would make the document unreadable, even when vectors are reparsed.
-	defaultID, defaultProvider := "", ""
-	if tenant != nil {
-		if tenant.DefaultStorageBackendID != nil {
-			defaultID = *tenant.DefaultStorageBackendID
+	// A move retains file paths in place, so resolving them through another
+	// storage instance would make the document unreadable, even when vectors
+	// are reparsed. A clone deep-copies both source files and extracted images
+	// from source storage into destination storage, so cross-backend clones are
+	// supported.
+	if operation == KBTransferMove {
+		defaultID, defaultProvider := "", ""
+		if tenant != nil {
+			if tenant.DefaultStorageBackendID != nil {
+				defaultID = *tenant.DefaultStorageBackendID
+			}
+			if tenant.StorageEngineConfig != nil {
+				defaultProvider = tenant.StorageEngineConfig.DefaultProvider
+			}
 		}
-		if tenant.StorageEngineConfig != nil {
-			defaultProvider = tenant.StorageEngineConfig.DefaultProvider
+		if !source.SharesStorageBackendWith(target, defaultID, defaultProvider) {
+			return fmt.Errorf("source and target knowledge bases use different storage instances")
 		}
-	}
-	if !source.SharesStorageBackendWith(target, defaultID, defaultProvider) {
-		return fmt.Errorf("source and target knowledge bases use different storage instances")
 	}
 	return nil
 }

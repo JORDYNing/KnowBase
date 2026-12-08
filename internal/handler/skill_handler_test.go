@@ -10,8 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/internal/middleware"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/middleware"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 type fakeUsableSkillLister struct {
@@ -47,7 +47,7 @@ func TestListSkillsHidesThePickerWhenNoSandboxConfigIsSelected(t *testing.T) {
 	lister := &fakeUsableSkillLister{
 		skills: []*types.TenantSkillEntity{{Name: "ppt-generator", Description: "make ppt"}},
 	}
-	router := newChatSkillRouter(NewSkillHandler(lister, nil, nil))
+	router := newChatSkillRouter(NewSkillHandler(lister, nil))
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/skills", nil))
@@ -71,7 +71,7 @@ func TestListSkillsReturnsUsableInstalledSkillsForTheSelectedConfig(t *testing.T
 			{Name: "ppt-generator", Description: "make ppt"},
 		},
 	}
-	router := newChatSkillRouter(NewSkillHandler(lister, nil, nil))
+	router := newChatSkillRouter(NewSkillHandler(lister, nil))
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(

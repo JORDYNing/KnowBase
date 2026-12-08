@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/im"
-	"github.com/Tencent/WeKnora/internal/logger"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // MessageHandler is called when an IM message is received via long polling.
@@ -109,7 +109,7 @@ func (c *LongConnClient) getUpdates(ctx context.Context) ([]telegramUpdate, erro
 		Description string           `json:"description"`
 		Result      []telegramUpdate `json:"result"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
+	if err := im.DecodeIMResponse(resp.Body, &apiResp); err != nil {
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
 	if !apiResp.OK {

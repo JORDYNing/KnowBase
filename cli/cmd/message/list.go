@@ -8,12 +8,14 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	"github.com/Tencent/WeKnora/cli/internal/output"
-	"github.com/Tencent/WeKnora/cli/internal/text"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/output"
+	"github.com/JORDYNing/KnowBase/cli/internal/text"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
+
+const maxMessagesPerPage = 200
 
 // messageListFields enumerates the projectable scalar fields of sdk.Message
 // (nested knowledge_references / agent_steps are intentionally excluded).
@@ -37,7 +39,7 @@ type ListService interface {
 	LoadMessages(ctx context.Context, sessionID string, limit int, beforeTime *time.Time, opts ...sdk.ResourceURLOptions) ([]sdk.Message, error)
 }
 
-// NewCmdList builds `weknora message list --session <id>`.
+// NewCmdList builds `gamelib message list --session <id>`.
 func NewCmdList(f *cmdutil.Factory) *cobra.Command {
 	opts := &ListOptions{}
 	cmd := &cobra.Command{
@@ -64,15 +66,15 @@ func NewCmdList(f *cmdutil.Factory) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&opts.SessionID, "session", "", "Session id to load messages from")
 	_ = cmd.MarkFlagRequired("session")
-	cmd.Flags().IntVarP(&opts.Limit, "limit", "L", 30, "Maximum messages to return — server-side page size (1..1000)")
+	cmd.Flags().IntVarP(&opts.Limit, "limit", "L", 30, "Maximum messages to return — server-side page size (1..200)")
 	cmd.Flags().StringVar(&opts.Before, "before", "", "Only messages created before this RFC3339 timestamp (time-cursor pagination)")
 	cmdutil.AddFormatFlag(cmd, messageListFields...)
 	cmdutil.SetAgentHelp(cmd, cmdutil.AgentHelp{
 		UsedFor:       "List messages in a session. Use the assistant message id from the latest turn to chain follow-ups (session ask), or --before <oldest created_at> to page further back.",
 		RequiredFlags: []string{"--session <session-id>"},
 		Examples: []string{
-			"weknora message list --session sess_abc",
-			"weknora message list --session sess_abc --limit 100 --before 2026-06-01T00:00:00Z",
+			"gamelib message list --session sess_abc",
+			"gamelib message list --session sess_abc --limit 100 --before 2026-06-01T00:00:00Z",
 		},
 		Output: "envelope.data is an array of Message objects (id, session_id, role, content, is_completed, created_at); meta.count is the number returned. To page further back, re-run with --before <oldest created_at>; a batch shorter than --limit means the start of history was reached",
 	})
@@ -83,10 +85,10 @@ func NewCmdList(f *cmdutil.Factory) *cobra.Command {
 // (so a bad value surfaces as exit 5, not an auth error) and at runList's top
 // for direct callers; idempotent.
 func validateListOpts(opts *ListOptions) error {
-	if opts.Limit < 1 || opts.Limit > 1000 {
+	if opts.Limit < 1 || opts.Limit > maxMessagesPerPage {
 		return &cmdutil.Error{
 			Code:    cmdutil.CodeInputInvalidArgument,
-			Message: fmt.Sprintf("--limit must be in 1..1000, got %d", opts.Limit),
+			Message: fmt.Sprintf("--limit must be in 1..200, got %d", opts.Limit),
 		}
 	}
 	return nil

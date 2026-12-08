@@ -2,6 +2,11 @@
 
 文档通过文件上传、URL 导入或手动创建进入系统。服务端保存内容并提交处理任务，依次完成解析、分块和索引，再按知识库配置生成摘要、问题、图谱及 Wiki。状态和进度随处理阶段更新，失败任务由重试与巡检机制恢复。
 
+
+## 图片处理管线
+
+图片保存后，按知识库配置选择 `default` 或 `smartocr` 管线，分别执行手动动作或观察后决策。OCR 预处理默认关闭，可按知识库开启；任务提交时保存本轮管线配置，后续修改不会把已经提交的任务切换到另一条管线。处理轨迹记录实际管线和步骤结果，详见[图片处理](../03-features/03-document-parsing.md#_4-图片处理与多模态分工)。
+
 ## 总体架构 {#_1-总体架构}
 
 Gamelib 的入库链路是一条**基于 Asynq（Redis）的分布式异步管道**。HTTP Handler 只负责落库与入队，所有耗时工作（解析、向量化、LLM 富化）都由独立的 Worker 池消费队列完成。
@@ -229,7 +234,7 @@ info, err := s.task.Enqueue(task)
 
 ### 失败重试语义 {#_4-3-失败重试语义}
 
-- `TypeDocumentProcess`：`MaxRetry(3)` → 初始 + 3 次重试共 4 次尝试；每次尝试受 `DocumentProcessTimeout`（默认 2 小时，环境变量 `WEKNORA_DOCUMENT_PROCESS_TIMEOUT`）约束，其中单次 docreader 调用另受 `WEKNORA_DOCREADER_CALL_TIMEOUT`（默认 30 分钟）约束。
+- `TypeDocumentProcess`：`MaxRetry(3)` → 初始 + 3 次重试共 4 次尝试；每次尝试受 `DocumentProcessTimeout`（默认 2 小时，环境变量 `GAMELIB_DOCUMENT_PROCESS_TIMEOUT`）约束，其中单次 docreader 调用另受 `GAMELIB_DOCREADER_CALL_TIMEOUT`（默认 30 分钟）约束。
 - 处理函数内的 panic 会被转换为错误交给重试与死信流程，最后一次失败时文档标为 `failed`；Lite 模式的执行器同样捕获 panic，不会导致进程退出。
 - Payload 携带 `Attempt`（重新解析时取历史最大 attempt+1）；Span Tracker 用 attempt 隔离每轮处理的进度树，新 attempt 会"取代"（supersede）旧任务的收尾动作。
 - 处理函数区分"是否最后一次 asynq 尝试"（`isLastRetry`）：非最后一次的失败直接返回错误让 asynq 重试，最后一次才把 `ParseStatus` 落为 `failed` 并写 `ErrorMessage`。读租户、读知识行或写 `processing` 状态时遇到数据库瞬时错误也返回错误重试，不再直接确认任务；只有知识行确实不存在时才静默结束。
@@ -268,16 +273,17 @@ Worker 消费 `TypeDocumentProcess` 后按五个规范化阶段推进，每个�
 1. `beginStage(StageDocReader)` 记录输入（file_name/file_type/is_url）。
 2. URL 模式再次 `ValidateURLForSSRF`，失败即 `failStage` + `ParseStatus=failed`。
 3. 引擎选择：`eff.ChunkingConfig.ResolveParserEngine(fileType)`（URL 用虚拟类型 `"url"`），按 KB 配置的 `ParserEngineRules`（文件类型 → 引擎）路由；`MergeParserEngineOverrides` 合并租户级与上传级引擎参数覆盖。
-4. `resolveDocReader` 返回 `interfaces.DocReader`：
+4. `resolveDocReader` 返回 `interfaces.DocReader` 与错误：
    - **builtin**：通过 gRPC（`docparser/grpc_parser.go`）或 HTTP（`http_parser.go`）调用 Python **docreader** 服务；
    - **simple**：Go 原生解析 md/txt/csv/json/图片/音频（`builtin_converter.go`，CSV→Markdown 表格、JSON→递归分割的代码块，图片/音频转占位引用）；
-   - **anydoc**：Go 进程内解析 docx/doc/pptx/ppt/xlsx/xls/odf/rtf/epub/csv/pdf（`anydoc_reader.go`），底层是通过 cgo 链接的 anydoc Rust 库。office 文档的嵌入图按文档模型插回 Markdown 原位；无文字层的扫描件 PDF 在 DocReader 可用时回退到 builtin 整页渲染。链接了 anydoc 时，未配置规则的复杂格式默认走 anydoc，但 PDF 默认仍走 builtin。仅在带 `anydoc` 构建标签的二进制中可用，其余构建里该引擎在引擎列表中显示为不可用；
-   - **weknoracloud / mineru / mineru_cloud / paddleocr_vl / paddleocr_vl_cloud**：HTTP 转换器（`engines.go` 注册，按 `mineru_endpoint`、`mineru_api_key`、`paddleocr_vl_endpoint` 等配置判定可用性；自建 `mineru` 会自动识别 MinerU 4.0 的 V1 API 与旧版 `/file_parse`，见[文档解析服务](../03-features/03-document-parsing.md#mineru-self-hosted)）。
+   - **anydoc**：Go 进程内解析 docx/doc/pptx/ppt/xlsx/xls/odf/rtf/epub/csv/pdf（`anydoc_reader.go`），底层是通过 cgo 链接的 anydoc Rust 库。office 文档的嵌入图按文档模型插回 Markdown 原位；无文字层的扫描件 PDF 在 DocReader 可用时回退到 builtin 整页渲染。启用图片提取时，包含 `ppt/media/*.emf` 或 `*.wmf` 的 PPTX 会交给 DocReader 的 MarkItDown 路径，复用其 ImageMagick 光栅化能力；未连接 DocReader 时明确报错。普通位图 PPTX 和设置 `anydoc_extract_images=false` 的文件仍走 anydoc；此检测不覆盖旧版二进制 PPT。链接了 anydoc 时，未配置规则的复杂格式默认走 anydoc，但 PDF 默认仍走 builtin。仅在带 `anydoc` 构建标签的二进制中可用，其余构建里该引擎在引擎列表中显示为不可用；
+     启用图片提取时，含 `word/media/*.emf` 或 `*.wmf` 的 DOCX 也会交给 DocReader 的 MarkItDown 路径，以保留原始矢量图片字节；未连接 DocReader 时明确报错。该路径不保证浏览器或视觉模型能渲染这些矢量格式。
+   - **mineru / mineru_cloud / paddleocr_vl / paddleocr_vl_cloud**：HTTP 转换器（`engines.go` 注册，按 `mineru_endpoint`、`mineru_api_key`、`paddleocr_vl_endpoint` 等配置判定可用性；自建 `mineru` 会自动识别 MinerU 4.0 的 V1 API 与旧版 `/file_parse`，见[文档解析服务](../03-features/03-document-parsing.md#mineru-self-hosted)）。
 
-引擎目录集中在 `internal/infrastructure/docparser/engines.go`：每个引擎同时声明元数据（名称、描述、文件类型、可用性探针）与 `NewReader` 工厂，`docparser.NewReader` 按名字分发，未注册的名字（如只存在于 docreader 的 `markitdown`）落到 docreader 客户端。
+引擎目录集中在 `internal/infrastructure/docparser/engines.go`：每个引擎同时声明元数据（名称、描述、文件类型、可用性探针）与 `NewReader` 工厂，`docparser.NewReader` 按名字分发。显式指定但未在 Go 注册的名字（如只存在于 docreader 的 `markitdown`），须通过 docreader 的 `ListEngines` 确认已公布且可用后才转发；查询限时 5 秒。未知、不可用或无法核实的引擎明确报错，不静默改用其他解析器。已有规则、知识库和文档保持保存，需显式重新配置。
 5. 文件模式：从 `FileService.GetFile(payload.FilePath)` 读回字节填入 `ReadRequest.FileContent`。
 
-**docreader 服务侧**（`docreader/`，Python gRPC）：proto 定义 `docreader/proto/docreader.proto`，服务方法 `Read` / `ReadStream`（流式：首帧 meta + 每图一帧，避免大扫描件 PDF 触发 gRPC 消息上限）/ `ListEngines`。内置 parser 覆盖 docx/doc/pdf/md/xlsx/xls/pptx/ppt/epub/html/htm/mhtml/xmind/图片/网页（`WebParser` 处理 URL），另注册 `markitdown`（微软 MarkItDown）与 `opendataloader`（PDF 版面分析，需 Java 11+）引擎；引擎列表由 Go 侧 `engine_registry.go` 维护，Go App 不再调用 `ListEngines`。返回统一为 `ReadResult{MarkdownContent, ImageRefs, Metadata, IsAudio, AudioData}` —— **解析产物统一是 Markdown 文本 + 图片字节**，图片持久化由 Go 侧负责。
+**docreader 服务侧**（`docreader/`，Python gRPC）：proto 定义 `docreader/proto/docreader.proto`，服务方法 `Read` / `ReadStream`（流式：首帧 meta + 每图一帧，避免大扫描件 PDF 触发 gRPC 消息上限）/ `ListEngines`。内置 parser 覆盖 docx/doc/pdf/md/xlsx/xls/pptx/ppt/epub/html/htm/mhtml/xmind/图片/网页（`WebParser` 处理 URL），另注册 `markitdown`（微软 MarkItDown）与 `opendataloader`（PDF 版面分析，需 Java 11+）引擎；Go 侧 `engine_registry.go` 将本地目录与远程 `ListEngines` 结果合并，并在使用远程专有引擎前验证其可用性。返回统一为 `ReadResult{MarkdownContent, ImageRefs, Metadata, IsAudio, AudioData}` —— **解析产物统一是 Markdown 文本 + 图片字节**，图片持久化由 Go 侧负责。
 
 ### ASR 转写（音频文件） {#_6-2-asr-转写-音频文件}
 
@@ -450,7 +456,7 @@ stateDiagram-v2
 
 ## Housekeeping 自愈（knowledge_housekeeping.go） {#_8-housekeeping-自愈-knowledge-housekeeping-go}
 
-后台每 **5 分钟**一轮（`WEKNORA_HOUSEKEEPING_ENABLED` 可关闭），修复因 worker 崩溃 / Redis 丢任务导致的僵尸状态：
+后台每 **5 分钟**一轮（`GAMELIB_HOUSEKEEPING_ENABLED` 可关闭），修复因 worker 崩溃 / Redis 丢任务导致的僵尸状态：
 
 **Sweep A —— 卡死知识恢复**，三阶段过滤：
 

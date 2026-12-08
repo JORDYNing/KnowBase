@@ -5,13 +5,15 @@ import (
 	"fmt"
 	"path"
 	"strings"
+
+	"github.com/JORDYNing/KnowBase/internal/sandbox/workspace"
 )
 
 const (
-	// SkillsImageRoot is where installed skills live inside the snapshot image.
+	// SkillsImageRoot is where installed skills live inside the sandbox image.
 	// It is outside /workspace on purpose: /workspace is per-session scratch
 	// and is wiped before every snapshot.
-	SkillsImageRoot = "/opt/weknora/tenant/skills"
+	SkillsImageRoot = workspace.SkillsImageRoot
 
 	// SkillsManifestPath lists what the image claims to contain. It is a
 	// troubleshooting aid, never the source of truth for execution.
@@ -28,7 +30,7 @@ func IsHostSkillTarget(configID string) bool {
 	return strings.TrimSpace(configID) == HostSkillTargetID
 }
 
-const skillShellArgv0 = "weknora-skill"
+const skillShellArgv0 = "gamelib-skill"
 
 // ErrInvalidSkillName is returned when a skill name would escape SkillsImageRoot
 // or is not a single path segment.
@@ -90,31 +92,25 @@ func SkillRequirementsPathIn(skillDir string) string {
 	if strings.TrimSpace(skillDir) == "" {
 		return ""
 	}
-	return path.Join(skillDir, ".weknora", "requirements.json")
+	return path.Join(skillDir, ".gamelib", "requirements.json")
 }
 
 // RunnableWorkspaceScript reports whether scriptPath is a session-writable
 // file under /workspace that may be executed with an installed skill's
-// interpreter. /workspace/input is reserved for attachments and is excluded;
-// so are the workspace directory roots themselves.
+// interpreter. See RunnableWorkspaceScriptIn for shared machines.
 func RunnableWorkspaceScript(scriptPath string) (string, bool) {
-	clean := path.Clean(strings.TrimSpace(scriptPath))
-	if clean == SessionWorkspaceRoot || clean == SessionOutputRoot || clean == SessionInputRoot {
-		return "", false
-	}
-	if !strings.HasPrefix(clean, SessionWorkspaceRoot+"/") {
-		return "", false
-	}
-	if strings.HasPrefix(clean, SessionInputRoot+"/") {
-		return "", false
-	}
-	return clean, true
+	return workspace.RunnableScriptIn(RemoteWorkspaceLayout(), scriptPath)
+}
+
+// RunnableWorkspaceScriptIn is RunnableWorkspaceScript for an explicit layout.
+func RunnableWorkspaceScriptIn(l WorkspaceLayout, scriptPath string) (string, bool) {
+	return workspace.RunnableScriptIn(l, scriptPath)
 }
 
 // ValidatedSessionOutputDir normalises a configured artifact directory and
 // reports whether it may be used.
 //
-// It is the single gate for every WEKNORA_SKILL_OUTPUT_DIR override, wherever
+// It is the single gate for every GAMELIB_SKILL_OUTPUT_DIR override, wherever
 // it comes from: the host environment the app reads at startup, or a tenant's
 // sandbox config. Without it the two disagreed — execution validated the path
 // and fell back to SessionOutputRoot, while the tools and the artifact
@@ -126,15 +122,16 @@ func RunnableWorkspaceScript(scriptPath string) (string, bool) {
 // included — and callers that compare the two (artifact collection) read
 // that as "this backend collects nothing", silently dropping every artifact.
 func ValidatedSessionOutputDir(dir string) (string, bool) {
-	clean := path.Clean(strings.TrimSpace(dir))
-	if !strings.HasPrefix(clean, SessionWorkspaceRoot+"/") {
-		return "", false
-	}
-	return clean, true
+	return workspace.ValidOutputDirIn(RemoteWorkspaceLayout(), dir)
+}
+
+// ValidatedOutputDirIn is ValidatedSessionOutputDir for an explicit layout.
+func ValidatedOutputDirIn(l WorkspaceLayout, dir string) (string, bool) {
+	return workspace.ValidOutputDirIn(l, dir)
 }
 
 // ValidatedImageSkillDir reports whether skillDir is exactly one installed
-// skill directory under SkillsImageRoot (for example /opt/weknora/tenant/skills/pdf).
+// skill directory under SkillsImageRoot (for example /opt/gamelib/tenant/skills/pdf).
 func ValidatedImageSkillDir(skillDir string) (string, bool) {
 	return ValidatedSkillDirUnder(SkillsImageRoot, skillDir)
 }
@@ -249,5 +246,5 @@ func SkillInterpreterCommand(skillDir, scriptPath string) (string, []string) {
 // SkillCommandPath is shared by normal skill execution and installation verification.
 func SkillCommandPath(dir string) string {
 	return path.Join(dir, ".venv", "bin") + ":" +
-		path.Join(dir, "node_modules", ".bin") + ":" + path.Join(dir, ".weknora", "bin")
+		path.Join(dir, "node_modules", ".bin") + ":" + path.Join(dir, ".gamelib", "bin")
 }

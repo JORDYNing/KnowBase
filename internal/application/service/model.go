@@ -8,18 +8,17 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models/asr"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/models/embedding"
-	"github.com/Tencent/WeKnora/internal/models/providers"
-	"github.com/Tencent/WeKnora/internal/models/rerank"
-	"github.com/Tencent/WeKnora/internal/models/utils/ollama"
-	"github.com/Tencent/WeKnora/internal/models/vlm"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	"github.com/Tencent/WeKnora/internal/utils"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models/asr"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/models/embedding"
+	"github.com/JORDYNing/KnowBase/internal/models/rerank"
+	"github.com/JORDYNing/KnowBase/internal/models/utils/ollama"
+	"github.com/JORDYNing/KnowBase/internal/models/vlm"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // ErrModelNotFound is returned when a model cannot be found in the repository
@@ -64,35 +63,6 @@ func (s *modelService) decryptAppSecret(encrypted string) string {
 		}
 	}
 	return encrypted
-}
-
-// resolveWeKnoraCloudCredentials 为 WeKnoraCloud 厂商模型补全 AppID/AppSecret。
-// 当模型自身参数中未存储凭证时，自动从空间配置中获取（SaveCredentials 保存的凭证）。
-func (s *modelService) resolveWeKnoraCloudCredentials(ctx context.Context, params *types.ModelParameters) (appID, appSecret string) {
-	appID = params.AppID
-	appSecret = s.decryptAppSecret(params.AppSecret)
-
-	if params.Provider != providers.WeKnoraCloudID {
-		return
-	}
-	if appID != "" && appSecret != "" {
-		return
-	}
-
-	if s.tenantService == nil {
-		return
-	}
-	creds := s.tenantService.GetWeKnoraCloudCredentials(ctx)
-	if creds == nil {
-		return
-	}
-	if appID == "" {
-		appID = creds.AppID
-	}
-	if appSecret == "" {
-		appSecret = creds.AppSecret
-	}
-	return
 }
 
 // CreateModel creates a new model in the repository
@@ -309,9 +279,30 @@ func (s *modelService) ListModels(ctx context.Context) ([]*types.Model, error) {
 		})
 		return nil, err
 	}
+	// GetModelByID is left alone: its result is written back by UpdateModel,
+	// and this overlay must never be persisted.
+	if settings := s.workspaceDefaultSettings(ctx, tenantID); settings != nil {
+		settings.ApplyModelDefaults(models)
+	}
 
 	logger.Infof(ctx, "Retrieved %d models successfully", len(models))
 	return models, nil
+}
+
+// workspaceDefaultSettings prefers the tenant the request already loaded and
+// reads it from storage for background contexts that carry only the ID.
+func (s *modelService) workspaceDefaultSettings(ctx context.Context, tenantID uint64) *types.DefaultSettings {
+	if tenant, ok := types.TenantInfoFromContext(ctx); ok && tenant.ID == tenantID {
+		return tenant.DefaultSettings
+	}
+	if s.tenantService == nil {
+		return nil
+	}
+	tenant, err := s.tenantService.GetTenantByID(ctx, tenantID)
+	if err != nil || tenant == nil {
+		return nil
+	}
+	return tenant.DefaultSettings
 }
 
 // UpdateModel updates an existing model in the repository
@@ -329,16 +320,21 @@ func (s *modelService) UpdateModel(ctx context.Context, model *types.Model) erro
 		})
 		return err
 	}
-	if existingModel != nil && existingModel.IsBuiltin {
-		if !types.IsSystemAdminFromContext(ctx) {
-			logger.Warnf(ctx, "Non-system-admin attempted to update builtin model: %s", model.ID)
-			return apperrors.NewForbiddenError("only system administrators can update builtin models")
+	if existingModel != nil {
+		if existingModel.IsBuiltin {
+			if !types.IsSystemAdminFromContext(ctx) {
+				logger.Warnf(ctx, "Non-system-admin attempted to update builtin model: %s", model.ID)
+				return apperrors.NewForbiddenError("only system administrators can update builtin models")
+			}
+			// A UI edit is an explicit runtime override. Clear YAML ownership so
+			// the startup reconciler does not silently replace the saved values.
+			model.TenantID = existingModel.TenantID
+			model.IsBuiltin = true
+			model.ManagedBy = ""
+		} else if types.IsSystemAdminBuiltinOnlyFromContext(ctx) {
+			logger.Warnf(ctx, "SystemAdmin without workspace admin role attempted to update tenant model: %s", model.ID)
+			return apperrors.NewForbiddenError("only workspace administrators can update workspace models")
 		}
-		// A UI edit is an explicit runtime override. Clear YAML ownership so
-		// the startup reconciler does not silently replace the saved values.
-		model.TenantID = existingModel.TenantID
-		model.IsBuiltin = true
-		model.ManagedBy = ""
 	}
 
 	// Update model in repository
@@ -371,9 +367,14 @@ func (s *modelService) UpdateModelCredentials(
 	if existing == nil {
 		return nil, ErrModelNotFound
 	}
-	if existing.IsBuiltin && !types.IsSystemAdminFromContext(ctx) {
+	if existing.IsBuiltin {
+		if !types.IsSystemAdminFromContext(ctx) {
+			return nil, apperrors.NewForbiddenError(
+				"only system administrators can modify builtin model credentials")
+		}
+	} else if types.IsSystemAdminBuiltinOnlyFromContext(ctx) {
 		return nil, apperrors.NewForbiddenError(
-			"only system administrators can modify builtin model credentials")
+			"only workspace administrators can modify workspace model credentials")
 	}
 
 	changed := false
@@ -409,9 +410,14 @@ func (s *modelService) ClearModelCredential(ctx context.Context, id, field strin
 	if existing == nil {
 		return ErrModelNotFound
 	}
-	if existing.IsBuiltin && !types.IsSystemAdminFromContext(ctx) {
+	if existing.IsBuiltin {
+		if !types.IsSystemAdminFromContext(ctx) {
+			return apperrors.NewForbiddenError(
+				"only system administrators can modify builtin model credentials")
+		}
+	} else if types.IsSystemAdminBuiltinOnlyFromContext(ctx) {
 		return apperrors.NewForbiddenError(
-			"only system administrators can modify builtin model credentials")
+			"only workspace administrators can modify workspace model credentials")
 	}
 
 	changed := false
@@ -585,7 +591,7 @@ func (s *modelService) GetEmbeddingModel(ctx context.Context, modelId string) (e
 
 	logger.Infof(ctx, "Getting embedding model: %s, source: %s", model.Name, model.Source)
 
-	appID, appSecret := s.resolveWeKnoraCloudCredentials(ctx, &model.Parameters)
+	appID, appSecret := model.Parameters.AppID, s.decryptAppSecret(model.Parameters.AppSecret)
 
 	embedder, err := embedding.NewEmbedder(embedding.ConfigFromModel(model, appID, appSecret), s.pooler, s.ollamaService)
 	if err != nil {
@@ -632,7 +638,7 @@ func (s *modelService) GetEmbeddingModelForTenant(ctx context.Context, modelId s
 
 	logger.Infof(ctx, "Getting cross-tenant embedding model: %s, source: %s, tenant: %d", model.Name, model.Source, tenantID)
 
-	appID, appSecret := s.resolveWeKnoraCloudCredentials(ctx, &model.Parameters)
+	appID, appSecret := model.Parameters.AppID, s.decryptAppSecret(model.Parameters.AppSecret)
 
 	embedder, err := embedding.NewEmbedder(embedding.ConfigFromModel(model, appID, appSecret), s.pooler, s.ollamaService)
 	if err != nil {
@@ -662,7 +668,7 @@ func (s *modelService) GetRerankModel(ctx context.Context, modelId string) (rera
 
 	logger.Infof(ctx, "Getting rerank model: %s, source: %s", model.Name, model.Source)
 
-	appID, appSecret := s.resolveWeKnoraCloudCredentials(ctx, &model.Parameters)
+	appID, appSecret := model.Parameters.AppID, s.decryptAppSecret(model.Parameters.AppSecret)
 
 	reranker, err := rerank.NewReranker(rerank.ConfigFromModel(model, appID, appSecret))
 	if err != nil {
@@ -705,7 +711,7 @@ func (s *modelService) GetChatModel(ctx context.Context, modelId string) (chat.C
 
 	logger.Infof(ctx, "Getting chat model: %s, source: %s", model.Name, model.Source)
 
-	appID, appSecret := s.resolveWeKnoraCloudCredentials(ctx, &model.Parameters)
+	appID, appSecret := model.Parameters.AppID, s.decryptAppSecret(model.Parameters.AppSecret)
 
 	chatModel, err := chat.NewChat(chat.ConfigFromModel(model, appID, appSecret), s.ollamaService)
 	if err != nil {
@@ -742,7 +748,7 @@ func (s *modelService) GetVLMModel(ctx context.Context, modelId string) (vlm.VLM
 
 	logger.Infof(ctx, "Getting VLM model: %s, source: %s", model.Name, model.Source)
 
-	appID, appSecret := s.resolveWeKnoraCloudCredentials(ctx, &model.Parameters)
+	appID, appSecret := model.Parameters.AppID, s.decryptAppSecret(model.Parameters.AppSecret)
 
 	vlmModel, err := vlm.NewVLM(vlm.ConfigFromModel(model, appID, appSecret), s.ollamaService)
 	if err != nil {
@@ -755,9 +761,6 @@ func (s *modelService) GetVLMModel(ctx context.Context, modelId string) (vlm.VLM
 
 	return vlmModel, nil
 }
-
-// Note: default model selection logic has been removed; models no longer
-// maintain a per-type default flag at the service layer.
 
 // GetASRModel retrieves and initializes an automatic speech recognition model instance.
 func (s *modelService) GetASRModel(ctx context.Context, modelId string) (asr.ASR, error) {

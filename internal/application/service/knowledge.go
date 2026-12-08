@@ -6,21 +6,24 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"reflect"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/application/service/retriever"
-	"github.com/Tencent/WeKnora/internal/config"
-	werrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/application/service/retriever"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	werrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/infrastructure/docparser"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -28,10 +31,16 @@ import (
 
 // Error definitions for knowledge service operations
 var (
-	// ErrInvalidFileType is returned when an unsupported file type is provided
-	ErrInvalidFileType = errors.New("unsupported file type")
-	// ErrInvalidURL is returned when an invalid URL is provided
-	ErrInvalidURL = errors.New("invalid URL")
+	// ErrInvalidFileType is returned when an unsupported file type is provided.
+	// It is a client error and the upload handlers forward it to the HTTP layer
+	// unchanged, so it has to be an AppError: a plain error would fall into the
+	// handler's catch-all branch and be reported as HTTP 500.
+	ErrInvalidFileType = werrors.NewBadRequestError("unsupported file type")
+	// ErrInvalidURL is returned when an invalid URL is provided. Like
+	// ErrInvalidFileType it reaches the HTTP layer unchanged from the upload
+	// handlers, so it is a client error rather than the 500 a plain error
+	// would produce. errors.Is keeps working through the AppError identity.
+	ErrInvalidURL = werrors.NewBadRequestError("invalid URL")
 	// ErrChunkNotFound is returned when a requested chunk cannot be found.
 	// Aliases the repository sentinel so a chunk-not-found from the repo
 	// errors.Is-matches at the service and middleware layers (a single
@@ -68,7 +77,6 @@ type knowledgeService struct {
 	taskInspector   interfaces.TaskInspector
 	graphEngine     interfaces.RetrieveGraphRepository
 	redisClient     *redis.Client
-	kbShareService  interfaces.KBShareService
 	imageResolver   *docparser.ImageResolver
 	taskPendingRepo interfaces.TaskPendingOpsRepository
 
@@ -84,6 +92,10 @@ type knowledgeService struct {
 	// which has a no-op fallback. See knowledge_span_tracker.go.
 	spanTracker SpanTracker
 	audit       interfaces.AuditLogService
+
+	// In-memory transfer progress fallbacks for Lite / Desktop mode (no Redis)
+	memKBCloneProgress       sync.Map // taskID -> memProgressEntry[types.KBCloneProgress]
+	memKnowledgeMoveProgress sync.Map // taskID -> memProgressEntry[types.KnowledgeMoveProgress]
 }
 
 const (
@@ -114,7 +126,6 @@ func NewKnowledgeService(
 	retrieveEngine interfaces.RetrieveEngineRegistry,
 	ownership retriever.TenantStoreOwnership,
 	redisClient *redis.Client,
-	kbShareService interfaces.KBShareService,
 	imageResolver *docparser.ImageResolver,
 	wikiRepo interfaces.WikiPageRepository,
 	wikiService interfaces.WikiPageService,
@@ -143,7 +154,6 @@ func NewKnowledgeService(
 		retrieveEngine:  retrieveEngine,
 		ownership:       ownership,
 		redisClient:     redisClient,
-		kbShareService:  kbShareService,
 		imageResolver:   imageResolver,
 		wikiRepo:        wikiRepo,
 		wikiService:     wikiService,
@@ -258,12 +268,13 @@ func finalizeSubtaskDetached(
 	knowledgeID, source string,
 	retErr error,
 	superseded, final bool,
+	parseAttempt int,
 ) {
 	willDrain := repo != nil && knowledgeID != "" && !superseded && (retErr == nil || final)
 	if !willDrain {
 		return
 	}
-	if err := releaseSubtaskSlot(ctx, repo, knowledgeID); err != nil {
+	if err := releaseSubtaskSlot(ctx, repo, knowledgeID, parseAttempt); err != nil {
 		logger.Errorf(ctx, "finalize subtask decrement failed source=%s knowledge=%s err=%v; "+
 			"row will be left to the housekeeping sweep", source, knowledgeID, err)
 	}
@@ -282,12 +293,14 @@ const (
 // releaseSubtaskSlot releases one finalizing slot on a context detached from
 // the caller's cancellation (see finalizeSubtaskDetached), retrying transient
 // failures within finalizeSubtaskDetachedTimeout.
-func releaseSubtaskSlot(ctx context.Context, repo interfaces.KnowledgeRepository, knowledgeID string) error {
+func releaseSubtaskSlot(
+	ctx context.Context, repo interfaces.KnowledgeRepository, knowledgeID string, parseAttempt int,
+) error {
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeSubtaskDetachedTimeout)
 	defer cancel()
 	var lastErr error
 	for attempt := 1; attempt <= subtaskSlotReleaseAttempts; attempt++ {
-		_, _, err := repo.FinalizeSubtask(dctx, knowledgeID)
+		_, _, err := repo.FinalizeSubtask(dctx, knowledgeID, parseAttempt)
 		if err == nil {
 			return nil
 		}
@@ -331,6 +344,18 @@ func (s *knowledgeService) endStage(ctx context.Context, kid, name string, outpu
 }
 
 func (s *knowledgeService) failStage(ctx context.Context, kid, name, code, msg string, err error) {
+	s.failStageWithRetry(ctx, kid, name, code, msg, err, false)
+}
+
+// failStageRetryable is for failures returned to the task runner. Remaining
+// retry budget alone is insufficient: terminal failures acknowledge the task.
+func (s *knowledgeService) failStageRetryable(ctx context.Context, kid, name, code, msg string, err error) {
+	s.failStageWithRetry(ctx, kid, name, code, msg, err, true)
+}
+
+func (s *knowledgeService) failStageWithRetry(
+	ctx context.Context, kid, name, code, msg string, err error, retryable bool,
+) {
 	a := attemptFromCtx(ctx)
 	if a <= 0 {
 		return
@@ -339,7 +364,11 @@ func (s *knowledgeService) failStage(ctx context.Context, kid, name, code, msg s
 	if span == nil {
 		return
 	}
-	s.tracker().FailSpan(ctx, span, code, msg, err)
+	if retryable {
+		s.tracker().FailSpanRetryable(ctx, span, code, msg, err)
+	} else {
+		s.tracker().FailSpan(ctx, span, code, msg, err)
+	}
 }
 
 func (s *knowledgeService) skipStage(ctx context.Context, kid, name, reason string) {
@@ -834,6 +863,23 @@ func (s *knowledgeService) UpdateKnowledge(ctx context.Context, knowledge *types
 	if knowledge.Title != "" {
 		record.Title = knowledge.Title
 	}
+	if knowledge.FileNameSpecified {
+		if record.Type != "file" {
+			return werrors.NewBadRequestError("file_name can only be updated for file knowledge")
+		}
+		name := strings.TrimSpace(knowledge.FileName)
+		if name == "" || name == "." || name == ".." || utf8.RuneCountInString(name) > 255 ||
+			strings.ContainsAny(name, `/\\`) || strings.ContainsFunc(knowledge.FileName, unicode.IsControl) {
+			return werrors.NewBadRequestError("file_name must contain 1-255 characters and cannot contain path separators or control characters")
+		}
+		if !strings.EqualFold(path.Ext(name), path.Ext(record.FileName)) {
+			return werrors.NewBadRequestError("file_name must preserve the original file extension")
+		}
+		// Display and download names change together; the stored source and its
+		// parser type remain unchanged, so renaming needs no re-upload or reparse.
+		record.FileName = name
+		record.Title = name
+	}
 	if knowledge.DescriptionSpecified {
 		record.Description = knowledge.Description
 		if record.Description != "" {
@@ -872,7 +918,28 @@ func (s *knowledgeService) UpdateKnowledge(ctx context.Context, knowledge *types
 	}
 
 	// Update knowledge record in the repository
-	if err := s.repo.UpdateKnowledge(ctx, record); err != nil {
+	var updateErr error
+	if knowledge.FileNameSpecified || (record.Type == "file" && knowledge.Title != "") {
+		// A rename must not write a stale parse status or source path back over
+		// a concurrent worker. Include other explicitly requested metadata only.
+		columns := map[string]interface{}{"title": record.Title}
+		if knowledge.FileNameSpecified {
+			columns["file_name"] = record.FileName
+		}
+		if knowledge.DescriptionSpecified || knowledge.Description != "" {
+			columns["description"] = record.Description
+			if knowledge.DescriptionSpecified {
+				columns["summary_status"] = record.SummaryStatus
+			}
+		}
+		if knowledge.CustomMetadata != nil {
+			columns["custom_metadata"] = record.CustomMetadata
+		}
+		updateErr = s.repo.UpdateKnowledgeColumns(ctx, record.ID, columns)
+	} else {
+		updateErr = s.repo.UpdateKnowledge(ctx, record)
+	}
+	if err := updateErr; err != nil {
 		logger.Errorf(ctx, "Failed to update knowledge: %v", err)
 		return err
 	}
@@ -897,15 +964,13 @@ func (s *knowledgeService) GetKnowledgeBatch(ctx context.Context,
 	return s.repo.GetKnowledgeBatch(ctx, tenantID, ids)
 }
 
-// GetKnowledgeBatchWithSharedAccess retrieves knowledge by IDs, including items from shared KBs the user has access to.
-// Used when building search targets so that @mentioned files from shared KBs are included.
-func (s *knowledgeService) GetKnowledgeBatchWithSharedAccess(ctx context.Context,
+func (s *knowledgeService) GetAuthorizedKnowledgeBatch(ctx context.Context,
 	tenantID uint64, ids []string,
 ) ([]*types.Knowledge, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	permissions := kbReadPermissions(ctx, s.kbShareService)
+	permissions := kbReadPermissions(ctx)
 	rows, err := s.repo.GetKnowledgeBatch(ctx, tenantID, ids)
 	if err != nil {
 		return nil, err
@@ -916,7 +981,7 @@ func (s *knowledgeService) GetKnowledgeBatchWithSharedAccess(ctx context.Context
 		if k == nil || foundSet[k.ID] {
 			return
 		}
-		allowed, err := permissions.Check(k.KnowledgeBaseID, k.TenantID, types.OrgRoleViewer)
+		allowed, err := permissions.Check(k.KnowledgeBaseID, k.TenantID, types.KBPermissionRead)
 		if err == nil && allowed {
 			ownList = append(ownList, k)
 			foundSet[k.ID] = true
@@ -928,6 +993,7 @@ func (s *knowledgeService) GetKnowledgeBatchWithSharedAccess(ctx context.Context
 			foundSet[k.ID] = true
 		}
 	}
+
 	for _, id := range ids {
 		if foundSet[id] {
 			continue
@@ -941,6 +1007,7 @@ func (s *knowledgeService) GetKnowledgeBatchWithSharedAccess(ctx context.Context
 		}
 		foundSet[id] = true
 	}
+
 	return ownList, nil
 }
 
@@ -1150,8 +1217,6 @@ func (s *knowledgeService) UpdateKnowledgeTagBatch(
 	return nil
 }
 
-// SearchKnowledge searches knowledge items by keyword across the tenant and shared knowledge bases.
-// fileTypes: optional list of file extensions to filter by (e.g., ["csv", "xlsx"])
 func (s *knowledgeService) SearchKnowledge(ctx context.Context, keyword string, offset, limit int, fileTypes []string) ([]*types.Knowledge, bool, int64, error) {
 	caller := types.CallerFromContext(ctx)
 	tenantID := caller.TenantID
@@ -1172,36 +1237,26 @@ func (s *knowledgeService) SearchKnowledge(ctx context.Context, keyword string, 
 		}
 	}
 
-	// Shared knowledge bases (document type only). Plan 3 of #1303 keys
-	// the share lookup on (tenantID, callerTenantRole); userID is no
-	// longer load-bearing for org-share access.
-	if s.kbShareService != nil {
-		if caller.UserID != "" {
-			callerTenantRole := caller.Role
-			sharedList, err := s.kbShareService.ListSharedKnowledgeBases(ctx, tenantID, callerTenantRole)
-			if err == nil {
-				for _, info := range sharedList {
-					if info != nil && info.KnowledgeBase != nil && info.KnowledgeBase.Type == types.KnowledgeBaseTypeDocument {
-						scopes = append(scopes, types.KnowledgeSearchScope{
-							TenantID: info.SourceTenantID,
-							KBID:     info.KnowledgeBase.ID,
-						})
-					}
-				}
-			}
-		}
-	}
-
 	if len(scopes) == 0 {
 		return nil, false, 0, nil
 	}
 	return s.repo.SearchKnowledgeInScopes(ctx, scopes, keyword, offset, limit, fileTypes)
 }
 
-// SearchKnowledgeForScopes searches knowledge within the given scopes (e.g. for shared agent context).
 func (s *knowledgeService) SearchKnowledgeForScopes(ctx context.Context, scopes []types.KnowledgeSearchScope, keyword string, offset, limit int, fileTypes []string) ([]*types.Knowledge, bool, int64, error) {
 	if len(scopes) == 0 {
 		return nil, false, 0, nil
 	}
+	permissions := kbReadPermissions(ctx)
+	for _, scope := range scopes {
+		allowed, err := permissions.Check(scope.KBID, scope.TenantID, types.KBPermissionRead)
+		if err != nil {
+			return nil, false, 0, err
+		}
+		if !allowed {
+			return nil, false, 0, werrors.NewForbiddenError("无权访问该知识库")
+		}
+	}
+
 	return s.repo.SearchKnowledgeInScopes(ctx, scopes, keyword, offset, limit, fileTypes)
 }

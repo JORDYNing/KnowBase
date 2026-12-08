@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/datasource"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/datasource"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // DefaultBaseURL is the IMA OpenAPI base URL. The Path prefix is baked into
@@ -248,9 +248,9 @@ type getDocContentResp struct {
 // "existing external_id → delete-and-recreate" path (see
 // datasource_service.go applyFetchedItem) treats it as an update.
 //
-// Only items that were successfully synced (or deterministically skipped)
-// this cycle are recorded, so a transient download failure leaves the key
-// absent and the next run retries it instead of treating it as unchanged.
+// A transient failure leaves a new key absent. For a previously synced key,
+// keep the last resolved media_id so a replacement can be retried and a later
+// removal can still be detected.
 //
 // KBMedia is a legacy field retained only so cursors persisted by earlier
 // builds still deserialize; it is never written or consulted.
@@ -267,7 +267,7 @@ type imaCursor struct {
 // Rationale:
 //
 //   - kb_id keeps identities isolated across knowledge bases (same file
-//     copied into two KBs is two distinct docs from WeKnora's perspective).
+//     copied into two KBs is two distinct docs from Gamelib's perspective).
 //   - parent_folder_id + title anchor the doc to its folder location and
 //     display name — the tuple IMA's own check_repeated_names uses to gate
 //     uploads (see api.md), so IMA's own uniqueness constraint enforces

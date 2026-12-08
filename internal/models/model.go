@@ -4,8 +4,8 @@ package models
 import (
 	"encoding/json"
 
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // ModelCost is priced per million tokens, in USD unless Currency says otherwise.
@@ -24,7 +24,7 @@ type ModelCost struct {
 type ModelSpec struct {
 	ID   string `json:"id"`
 	Name string `json:"name,omitempty"`
-	// Type is the WeKnora model type this entry describes. Chat models with
+	// Type is the Gamelib model type this entry describes. Chat models with
 	// image input are still KnowledgeQA; the UI derives VLM eligibility from
 	// Input. Embedding / Rerank / ASR entries exist for the model picker.
 	Type types.ModelType `json:"type,omitempty"`
@@ -49,6 +49,8 @@ type ModelSpec struct {
 	// Compat is the protocol-specific overlay for this model (flat object,
 	// fields depend on API). Decoded lazily by Resolve.
 	Compat json.RawMessage `json:"compat,omitempty"`
+	// AlternateCompat maps each additional wire protocol to its own compat object.
+	AlternateCompat map[api.API]json.RawMessage `json:"alternate_compat,omitempty"`
 	// Dimension is the embedding vector width (embedding entries only).
 	Dimension int `json:"dimension,omitempty"`
 	// Deprecated hides the entry from pickers but keeps resolution working.

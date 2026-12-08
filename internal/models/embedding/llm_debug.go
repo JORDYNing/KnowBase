@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 )
 
 // debugEmbedder wraps an Embedder with LLM debug logging.

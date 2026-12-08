@@ -3,7 +3,7 @@ package dingtalk
 import (
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // settingBool interprets a data source settings value as a boolean, returning
@@ -35,8 +35,16 @@ func settingBool(v interface{}, def bool) bool {
 // nobody asked for.
 type documentSettings struct {
 	// IncludeUploadedFiles admits uploaded Office/PDF files (FILE/DOCUMENT
-	// nodes) that are downloaded from 钉盘 and parsed by WeKnora itself.
+	// nodes) that are downloaded from 钉盘 and parsed by Gamelib itself.
 	IncludeUploadedFiles bool
+	// PreserveFolderStructure encodes each document's DingTalk folder hierarchy
+	// into its FileName, so the document lands in the knowledge base folder
+	// that mirrors where it lives in the wiki instead of at the root.
+	//
+	// It is an ingest-path switch, not a migration. An already-ingested
+	// document is only re-read when its content changes, so turning the switch
+	// on does not relocate it; a full sync does.
+	PreserveFolderStructure bool
 }
 
 // parseDocumentSettings reads the settings bag of a data source. A missing or
@@ -48,6 +56,7 @@ func parseDocumentSettings(dataSourceConfig *types.DataSourceConfig) documentSet
 		raw = dataSourceConfig.Settings
 	}
 	return documentSettings{
-		IncludeUploadedFiles: settingBool(raw["include_uploaded_files"], false),
+		IncludeUploadedFiles:    settingBool(raw["include_uploaded_files"], false),
+		PreserveFolderStructure: settingBool(raw["preserve_folder_structure"], false),
 	}
 }

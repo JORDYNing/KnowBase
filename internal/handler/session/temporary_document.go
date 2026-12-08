@@ -1,18 +1,29 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
 
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/filetransport"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/filetransport"
+	"github.com/JORDYNing/KnowBase/internal/infrastructure/docparser"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/gin-gonic/gin"
 )
+
+// isUploadTooLarge reports whether a multipart error is the body cap firing
+// rather than a malformed or absent part. The parent handler package keeps the
+// same check for its own routes; session is a subpackage of it, so the two
+// cannot share the symbol without an import cycle.
+func isUploadTooLarge(err error) bool {
+	var tooLarge *http.MaxBytesError
+	return errors.As(err, &tooLarge)
+}
 
 // UploadTemporaryDocument accepts one multipart file and immediately returns
 // a session-scoped document ID. Parsing continues in the document worker.
@@ -29,6 +40,15 @@ func (h *Handler) UploadTemporaryDocument(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
+		// A capped body fails the multipart parse, so an oversized upload
+		// arrives here rather than in any size check below. Report it as the
+		// limit it hit: "invalid attachment upload" sends the caller looking for
+		// a missing field when the file was sent and refused.
+		if isUploadTooLarge(err) {
+			_ = c.Error(apperrors.NewBadRequestError(fmt.Sprintf(
+				"attachment exceeds the %d MB upload limit", secutils.GetMaxFileSizeMB())))
+			return
+		}
 		c.Error(apperrors.NewBadRequestError(fmt.Sprintf("invalid attachment upload: %v", err)))
 		return
 	}
@@ -44,18 +64,15 @@ func (h *Handler) UploadTemporaryDocument(c *gin.Context) {
 		c.Error(apperrors.NewBadRequestError(parseErr.Error()))
 		return
 	}
-	agent, resourceTenantID, _ := h.resolveAgent(ctx, c, c.PostForm("agent_id"), sourceTenantID)
+	agent, resourceTenantID := h.resolveAgent(ctx, c, c.PostForm("agent_id"), sourceTenantID)
 	if sourceTenantID != 0 && agent == nil {
-		c.Error(apperrors.NewNotFoundError("Shared agent not found"))
+		c.Error(apperrors.NewNotFoundError("Agent not found"))
 		return
 	}
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(fileHeader.Filename)), ".")
 	options := types.TemporaryDocumentCreateOptions{ParserEngine: strings.TrimSpace(c.PostForm("parser_engine"))}
 	if agent != nil {
 		options.ResourceTenantID = resourceTenantID
-		// A shared agent parses in its owner's workspace, with the parser
-		// engines (and credentials) configured there: only the agent's own
-		// rules may pick one, not the caller.
 		if resourceTenantID != 0 && resourceTenantID != c.GetUint64(types.TenantIDContextKey.String()) {
 			options.ParserEngine = ""
 		}
@@ -95,7 +112,7 @@ func (h *Handler) UploadTemporaryDocument(c *gin.Context) {
 		c.Error(apperrors.NewBadRequestError(err.Error()))
 		return
 	}
-	c.JSON(http.StatusAccepted, gin.H{"success": true, "data": document})
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "data": document.ForClient()})
 }
 
 func (h *Handler) ListTemporaryDocuments(c *gin.Context) {
@@ -109,6 +126,9 @@ func (h *Handler) ListTemporaryDocuments(c *gin.Context) {
 	if err != nil {
 		c.Error(apperrors.NewInternalServerError(err.Error()))
 		return
+	}
+	for i := range documents {
+		documents[i] = documents[i].ForClient()
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": documents})
 }
@@ -129,7 +149,7 @@ func (h *Handler) GetTemporaryDocument(c *gin.Context) {
 		c.Error(apperrors.NewNotFoundError("Attachment not found"))
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": document})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": document.ForClient()})
 }
 
 func (h *Handler) PreviewTemporaryDocument(c *gin.Context) {
@@ -186,20 +206,36 @@ func sessionIDParam(c *gin.Context) string {
 	return c.Param("id")
 }
 
+var supportedFileTypeAliases = map[string][]string{
+	"doc":  {"docx", "wps"},
+	"docx": {"doc", "wps"},
+	"wps":  {"doc", "docx"},
+	"xls":  {"xlsx"},
+	"xlsx": {"xls"},
+	"jpg":  {"jpeg", "png"},
+	"jpeg": {"jpg", "png"},
+	"png":  {"jpg", "jpeg"},
+}
+
 func containsFileType(supported []string, ext string) bool {
 	for _, item := range supported {
-		if strings.TrimPrefix(strings.ToLower(strings.TrimSpace(item)), ".") == ext {
+		norm := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(item)), ".")
+		if norm == ext {
 			return true
+		}
+		for _, alias := range supportedFileTypeAliases[norm] {
+			if alias == ext {
+				return true
+			}
 		}
 	}
 	return false
 }
 
+// isAudioExtension reports whether ext is transcribed by ASR rather than
+// parsed. It delegates to docparser so the upload gate and the parse worker
+// agree on the set: the gate used to accept .aac (and enable ASR for it) while
+// docparser.IsAudioFormat, which the worker checks, did not.
 func isAudioExtension(ext string) bool {
-	switch ext {
-	case "mp3", "wav", "m4a", "flac", "ogg", "aac":
-		return true
-	default:
-		return false
-	}
+	return docparser.IsAudioFormat(ext)
 }

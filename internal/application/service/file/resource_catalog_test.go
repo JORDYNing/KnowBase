@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,6 +37,12 @@ func (c *catalogStub) Register(
 
 func (c *catalogStub) Resolve(_ context.Context, _ string) (*types.StoredResource, error) {
 	return c.resource, nil
+}
+
+// ReuseByContentHash never hits in this stub: these tests exercise reference
+// shape and resolution, not payload deduplication.
+func (c *catalogStub) ReuseByContentHash(context.Context, uint64, string) (string, bool, error) {
+	return "", false, nil
 }
 
 func (c *catalogStub) ResolvePath(_ context.Context, value string) (string, *types.StoredResource, error) {
@@ -103,7 +109,7 @@ func TestResourceCatalogFileServiceReturnsReferenceAndResolvesReads(t *testing.T
 }
 
 func TestResourceCatalogFileServiceReturnsShortExternalGrantURL(t *testing.T) {
-	t.Setenv("APP_EXTERNAL_URL", "https://weknora.example.com/")
+	t.Setenv("APP_EXTERNAL_URL", "https://gamelib.example.com/")
 	inner := &physicalFileStub{savedPath: "local://7/exports/a.png"}
 	catalog := &catalogStub{}
 	svc := NewResourceCatalogFileService(inner, catalog)
@@ -112,5 +118,5 @@ func TestResourceCatalogFileServiceReturnsShortExternalGrantURL(t *testing.T) {
 	require.NoError(t, err)
 	externalURL, err := svc.GetFileURL(context.Background(), ref)
 	require.NoError(t, err)
-	require.Equal(t, "https://weknora.example.com/r/GrantTokenAbCdEfGhIjKl", externalURL)
+	require.Equal(t, "https://gamelib.example.com/r/GrantTokenAbCdEfGhIjKl", externalURL)
 }

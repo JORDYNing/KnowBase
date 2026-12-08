@@ -2,12 +2,12 @@
 Copyright 2025 Tencent
 SPDX-License-Identifier: MIT
 
-Post-installation notes for WeKnora Helm chart.
+Post-installation notes for Gamelib Helm chart.
 Ref: https://github.com/argoproj/argo-helm/blob/main/charts/argo-cd/templates/NOTES.txt
 */}}
 
 ================================================================================
-  WeKnora has been installed successfully!
+  Gamelib has been installed successfully!
 ================================================================================
 
 Release: {{ .Release.Name }}
@@ -15,20 +15,20 @@ Namespace: {{ .Release.Namespace }}
 Version: {{ .Chart.AppVersion }}
 
 --------------------------------------------------------------------------------
-  ACCESSING WEKNORA
+  ACCESSING GAMELIB
 --------------------------------------------------------------------------------
 
 {{- if .Values.ingress.enabled }}
-WeKnora is accessible via Ingress:
+Gamelib is accessible via Ingress:
 
   URL: {{ if .Values.ingress.tls.enabled }}https{{ else }}http{{ end }}://{{ .Values.ingress.host }}
 
 {{- else }}
 
-To access WeKnora, use port-forwarding:
+To access Gamelib, use port-forwarding:
 
   # Frontend (Web UI)
-  kubectl port-forward svc/frontend -n {{ .Release.Namespace }} 8080:80
+  kubectl port-forward svc/{{ include "gamelib.serviceName" (dict "component" "frontend" "context" .) }} -n {{ .Release.Namespace }} 8080:80
 
   # Then open: http://localhost:8080
 
@@ -36,11 +36,11 @@ To access WeKnora, use port-forwarding:
 
 {{- if not .Values.ingress.enabled }}
 
-To expose WeKnora externally, enable Ingress:
+To expose Gamelib externally, enable Ingress:
 
   helm upgrade {{ .Release.Name }} ./helm \
     --set ingress.enabled=true \
-    --set ingress.host=weknora.example.com
+    --set ingress.host=gamelib.example.com
 
 {{- end }}
 
@@ -50,19 +50,19 @@ To expose WeKnora externally, enable Ingress:
 
 Components deployed:
 {{- if .Values.app.enabled }}
-  - Backend API ({{ include "weknora.app.image" . }})
+  - Backend API ({{ include "gamelib.app.image" . }})
 {{- end }}
 {{- if .Values.frontend.enabled }}
-  - Frontend UI ({{ include "weknora.frontend.image" . }})
+  - Frontend UI ({{ include "gamelib.frontend.image" . }})
 {{- end }}
 {{- if .Values.docreader.enabled }}
-  - Document Reader ({{ include "weknora.docreader.image" . }})
+  - Document Reader ({{ include "gamelib.docreader.image" . }})
 {{- end }}
 {{- if .Values.postgresql.enabled }}
-  - PostgreSQL/ParadeDB ({{ include "weknora.postgresql.image" . }})
+  - PostgreSQL/ParadeDB ({{ include "gamelib.postgresql.image" . }})
 {{- end }}
 {{- if .Values.redis.enabled }}
-  - Redis ({{ include "weknora.redis.image" . }})
+  - Redis ({{ include "gamelib.redis.image" . }})
 {{- end }}
 
 {{- if or .Values.minio.enabled .Values.neo4j.enabled .Values.qdrant.enabled }}
@@ -83,7 +83,7 @@ Optional components enabled:
   CONNECTING TO LLM
 --------------------------------------------------------------------------------
 
-WeKnora requires an LLM backend. Configure via environment variables:
+Gamelib requires an LLM backend. Configure via environment variables:
 
   helm upgrade {{ .Release.Name }} ./helm \
     --set app.extraEnv[0].name=OLLAMA_BASE_URL \
@@ -113,7 +113,7 @@ which is deprecated and no longer read by the app):
     --set neo4j.password=<your-secure-password>
 
 Access Neo4j Browser:
-  kubectl port-forward svc/neo4j -n {{ .Release.Namespace }} 7474:7474 7687:7687
+  kubectl port-forward svc/{{ include "gamelib.serviceName" (dict "component" "neo4j" "context" .) }} -n {{ .Release.Namespace }} 7474:7474 7687:7687
   # Open: http://localhost:7474
 
 {{- end }}
@@ -122,9 +122,7 @@ Access Neo4j Browser:
   DOCUMENTATION
 --------------------------------------------------------------------------------
 
-  GitHub:  https://github.com/Tencent/WeKnora
-  API Docs: https://github.com/Tencent/WeKnora/blob/main/website-docs/04-api/01-api-overview.md
-  FAQ:     https://github.com/Tencent/WeKnora/blob/main/website-docs/01-getting-started/05-troubleshooting.md
+  GitHub:  https://github.com/JORDYNing/KnowBase
 
 --------------------------------------------------------------------------------
   TROUBLESHOOTING

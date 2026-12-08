@@ -25,23 +25,13 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/application/service/sandboxalloc"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/sandbox/allocation"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
-// SandboxPin addresses the backend a session's live sandbox runs on.
-//
-// ConfigID alone is not an address. tenant_sandbox_configs is keyed by
-// (tenant_id, id), so the same id resolves in exactly one workspace - and a
-// shared agent runs on ITS OWNER's config while the session belongs to the
-// borrower. Reading the workspace from the ambient request context instead is
-// what used to strand those MicroVMs: teardown, the terminal and desktop
-// panels and fork snapshots all run outside the chat turn, where the ambient
-// tenant is the borrower.
-//
-// Keeping the pair in one value is the point of the type: an API that can hand
-// out a bare config id is an API where the two can drift apart again.
 type SandboxPin struct {
 	// ConfigID is the sandbox config, or "" when the session has no live
 	// sandbox. types.SandboxConfigIDGlobalDefault means the deployment default.
@@ -65,10 +55,27 @@ func (p SandboxPin) TenantOr(sessionTenantID uint64) uint64 {
 	return sessionTenantID
 }
 
+// SessionPlacer records a session's placement and its pin on first use, and
+// reads it back without placing.
+type SessionPlacer interface {
+	Place(ctx context.Context, req sandboxalloc.PlaceRequest) (allocation.Assignment, error)
+	Lookup(ctx context.Context, sessionID string) (allocation.Assignment, bool, error)
+}
+
 // SessionSandboxPinner is the only place session sandbox pins are read or
 // written. Centralising it is what keeps the four entry points consistent.
 type SessionSandboxPinner struct {
-	db *gorm.DB
+	db     *gorm.DB
+	placer SessionPlacer
+}
+
+// WithPlacer attaches the allocation service. Without one the pinner behaves
+// exactly as before (no assignment rows; every session per-session).
+func (p *SessionSandboxPinner) WithPlacer(placer SessionPlacer) *SessionSandboxPinner {
+	if p != nil {
+		p.placer = placer
+	}
+	return p
 }
 
 // NewSessionSandboxPinner returns a pinner over the sessions table.
@@ -79,9 +86,51 @@ func NewSessionSandboxPinner(db *gorm.DB) *SessionSandboxPinner {
 // Read returns the pinned backend, or the zero pin when the session has no
 // live sandbox. Note the pin is an optimistic hint: the sandbox may have been
 // reclaimed out of band (see Clear).
+//
+// Once a placer is attached, a recorded assignment is the address (C15). The
+// pin column is only its projection and may still lack a legacy owner tenant.
+// A released assignment is returned too: cleanup and inventory still have to
+// find the machine at its original address.
 func (p *SessionSandboxPinner) Read(ctx context.Context, sessionID string) (SandboxPin, error) {
+	if p != nil && p.placer != nil {
+		a, ok, err := p.placer.Lookup(ctx, sessionID)
+		if err != nil {
+			return SandboxPin{}, err
+		}
+		if ok {
+			return SandboxPin{ConfigID: a.ConfigID, TenantID: a.ConfigTenantID}, nil
+		}
+	}
 	pinned, _, err := p.read(ctx, sessionID)
 	return pinned, err
+}
+
+// placeAndResolve records the placement for candidate and returns the
+// manager of the WINNING config (C1). candidateMgr is reused only when the
+// winner is exactly the candidate.
+func (p *SessionSandboxPinner) placeAndResolve(
+	ctx context.Context, resolver sandbox.TenantSandboxResolver, fallback sandbox.Manager,
+	policy WorkspaceSandboxPolicy, sessionID string, candidate SandboxPin, candidateMgr sandbox.Manager,
+) (sandbox.Manager, SandboxPin, error) {
+	sessionTenant, ok := types.SandboxTenantIDFromContext(ctx)
+	if !ok || sessionTenant == 0 {
+		return nil, SandboxPin{}, fmt.Errorf("sandbox: placing session %s needs its tenant", sessionID)
+	}
+	a, err := p.placer.Place(ctx, sandboxalloc.PlaceRequest{
+		SessionTenantID: sessionTenant, SessionID: sessionID,
+		ConfigTenantID: candidate.TenantID, ConfigID: candidate.ConfigID,
+	})
+	if err != nil {
+		return nil, SandboxPin{}, err
+	}
+	winner := SandboxPin{ConfigID: a.ConfigID, TenantID: a.ConfigTenantID}
+	if winner.ConfigID == candidate.ConfigID && winner.TenantOr(sessionTenant) == candidate.TenantOr(sessionTenant) {
+		return candidateMgr, winner, nil
+	}
+	mgr, err := resolveTenantSandboxForConfig(
+		ctx, resolver, fallback, winner.TenantOr(sessionTenant), winner.ConfigID, policy,
+	)
+	return mgr, winner, err
 }
 
 // read additionally reports whether the session row exists at all, which Pin
@@ -193,10 +242,6 @@ func (p *SessionSandboxPinner) Clear(ctx context.Context, sessionID string) erro
 		}).Error
 }
 
-// recordOwner fills sandbox_config_tenant_id on a pin written before the
-// column existed (value 0). It must not overwrite a recorded owner: the pin
-// is sticky, and a later shared agent from a different workspace is not the
-// owner of this config.
 func (p *SessionSandboxPinner) recordOwner(
 	ctx context.Context, sessionID string, tenantID uint64,
 ) error {
@@ -210,15 +255,6 @@ func (p *SessionSandboxPinner) recordOwner(
 		Update("sandbox_config_tenant_id", tenantID).Error
 }
 
-// resolveSandboxForExecution resolves before pinning so non-remote workspace
-// backends never leave a permanent session pin. Remote backends
-// pin before their first Create; concurrent callers adopt and re-resolve the
-// winning config before executing anything.
-//
-// tenantID is the workspace that owns agentConfigID, which for a shared agent
-// is its owner rather than the session's. An existing pin carries its own
-// owner and is resolved under that; tenantID only fills in for pins written
-// before the owner was recorded.
 func resolveSandboxForExecution(
 	ctx context.Context,
 	resolver sandbox.TenantSandboxResolver,
@@ -236,8 +272,28 @@ func resolveSandboxForExecution(
 		return resolveLiteSandbox(ctx, policy, tenantID, agentConfigID, o), SandboxPin{}, nil
 	}
 
+	if pinner != nil && pinner.placer != nil && strings.TrimSpace(sessionID) != "" {
+		// A placed session runs on its assignment's config (C1). Resolving it
+		// here, instead of reading the pin and placing again, keeps the common
+		// path at one query.
+		a, placed, err := pinner.placer.Lookup(ctx, sessionID)
+		if err != nil {
+			return nil, SandboxPin{}, err
+		}
+		if placed {
+			if a.Released() {
+				return nil, SandboxPin{}, fmt.Errorf("sandbox: session %s is being deleted: %w",
+					sessionID, sandbox.ErrSandboxSessionDeleted)
+			}
+			pin := SandboxPin{ConfigID: a.ConfigID, TenantID: a.ConfigTenantID}
+			mgr, err := resolveTenantSandboxForConfig(ctx, resolver, fallback, pin.TenantID, pin.ConfigID, policy)
+			return mgr, pin, err
+		}
+	}
+
 	if pinner != nil && strings.TrimSpace(sessionID) != "" {
-		pinned, err := pinner.Read(ctx, sessionID)
+		// Not placed: Read would only repeat the lookup above.
+		pinned, _, err := pinner.read(ctx, sessionID)
 		if err != nil {
 			return nil, SandboxPin{}, err
 		}
@@ -246,20 +302,6 @@ func resolveSandboxForExecution(
 			mgr, err := resolveTenantSandboxForConfig(
 				ctx, resolver, fallback, owner, pinned.ConfigID, policy,
 			)
-			// Only persist an owner that actually resolved this config. Writing
-			// the caller's tenant on a failed lookup would stamp the wrong
-			// workspace onto a sticky pin left by a previous shared agent.
-			//
-			// A nil error is not that proof on its own. resolveTenantSandboxForConfig
-			// returns a disabled manager with no error before it ever reads the
-			// config row: once for the workspace kill switch, once for an empty
-			// or deployment-default config id. A named backend is the proof,
-			// and it is the same condition that is allowed to CREATE a pin
-			// below — what may write a pin may update whose it is.
-			//
-			// A config that exists but resolves to type "disabled" is skipped
-			// too. Ownership is genuine there, but such a config never creates
-			// a sandbox, so there is nothing whose teardown could go missing.
 			proven := err == nil && mgr != nil &&
 				sandbox.IsNamedSandboxBackendType(string(mgr.GetType()))
 			if proven && pinned.TenantID == 0 && owner != 0 {
@@ -268,6 +310,10 @@ func resolveSandboxForExecution(
 						sessionID, recErr)
 				}
 				pinned.TenantID = owner
+			}
+			if proven && pinner.placer != nil {
+				return pinner.placeAndResolve(ctx, resolver, fallback, policy, sessionID,
+					SandboxPin{ConfigID: pinned.ConfigID, TenantID: owner}, mgr)
 			}
 			return mgr, pinned, err
 		}
@@ -299,6 +345,11 @@ func resolveSandboxForExecution(
 	}
 	if pinner == nil || strings.TrimSpace(sessionID) == "" {
 		return mgr, pin, nil
+	}
+	if pinner.placer != nil {
+		// The placement transaction writes the pin; the legacy Pin CAS below
+		// is only for deployments without the allocation service.
+		return pinner.placeAndResolve(ctx, resolver, fallback, policy, sessionID, pin, mgr)
 	}
 
 	winner, err := pinner.Pin(ctx, sessionID, pin)

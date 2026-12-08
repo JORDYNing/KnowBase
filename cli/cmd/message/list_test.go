@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // jsonOpts is the package-local FormatOptions shorthand (same pattern as
@@ -116,4 +116,14 @@ func TestRunList_NoHasMoreEvenWhenLimitFilled(t *testing.T) {
 	svc := &fakeListSvc{items: items}
 	require.NoError(t, runList(context.Background(), opts, jsonOpts(), svc))
 	assert.NotContains(t, out.String(), `"has_more"`)
+}
+
+func TestMessageLimitsMatchServer(t *testing.T) {
+	for _, limit := range []int{200, 201} {
+		listErr := validateListOpts(&ListOptions{Limit: limit})
+		searchErr := validateSearchOpts(&SearchOptions{Query: "return", Limit: limit})
+		if (listErr != nil) != (limit > 200) || (searchErr != nil) != (limit > 200) {
+			t.Errorf("limit %d: %v, %v", limit, listErr, searchErr)
+		}
+	}
 }

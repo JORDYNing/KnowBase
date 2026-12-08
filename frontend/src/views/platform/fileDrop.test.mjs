@@ -83,7 +83,7 @@ test('settings opened over a knowledge base or chat own their file drops', async
 })
 
 test('unrelated pages and a knowledge route without an ID ignore global upload', async () => {
-  for (const name of ['knowledgeBaseList', 'agentList', 'organizationList', 'knowledgeBaseDetail']) {
+  for (const name of ['knowledgeBaseList', 'agentList', 'knowledgeBaseDetail']) {
     const f = fixture(name)
     f.handleGlobalDragEnter(fileDrag())
     await f.handleGlobalDrop(fileDrag())
@@ -101,7 +101,7 @@ test('knowledge file drops still validate initialization and reach the knowledge
   await f.handleGlobalDrop(event)
   assert.equal(f.ismask.value, false)
   assert.deepEqual(f.requests, ['kb-1'])
-  assert.equal(f.dispatched[0].type, 'weknora:knowledge-file-drop')
+  assert.equal(f.dispatched[0].type, 'gamelib:knowledge-file-drop')
   assert.equal(f.dispatched[0].detail.kbId, 'kb-1')
   assert.equal(f.dispatched[0].detail.files, event.dataTransfer.files)
 })
@@ -113,7 +113,7 @@ test('chat file drops still dispatch attachments without knowledge initializatio
     await f.handleGlobalDrop(event)
     assert.deepEqual(f.requests, [])
     assert.deepEqual(f.messages, [])
-    assert.equal(f.dispatched[0].type, 'weknora:chat-file-drop')
+    assert.equal(f.dispatched[0].type, 'gamelib:chat-file-drop')
     assert.equal(f.dispatched[0].detail.files, event.dataTransfer.files)
   }
 })

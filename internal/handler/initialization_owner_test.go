@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/access"
-	"github.com/Tencent/WeKnora/internal/config"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/middleware"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/access"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/middleware"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -129,20 +129,20 @@ func TestUpdateKBConfigFromAnotherWorkspace(t *testing.T) {
 	backend := "backend-of-owner"
 	cases := []struct {
 		name       string
-		permission types.OrgMemberRole
+		permission types.KBPermission
 		body       string
 		wantStatus int
 	}{
 		{
-			name: "share editor", permission: types.OrgRoleEditor,
+			name: "share editor", permission: types.KBPermissionWrite,
 			body: `{"llmModelId":"m-llm"}`, wantStatus: http.StatusForbidden,
 		},
 		{
-			name: "share admin rebinding storage", permission: types.OrgRoleAdmin,
+			name: "share admin rebinding storage", permission: types.KBPermissionAdmin,
 			body: `{"llmModelId":"m-llm","storageBackendId":"backend-of-receiver"}`, wantStatus: http.StatusForbidden,
 		},
 		{
-			name: "share admin keeping storage", permission: types.OrgRoleAdmin,
+			name: "share admin keeping storage", permission: types.KBPermissionAdmin,
 			body:       `{"llmModelId":"m-llm","storageBackendId":"backend-of-owner","storageProvider":"minio"}`,
 			wantStatus: http.StatusOK,
 		},

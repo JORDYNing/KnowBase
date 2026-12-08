@@ -372,8 +372,8 @@ func TestStartSpan_AutoRootExported(t *testing.T) {
 
 // TestTraceparentPropagation is the sop3 correlation core test: an incoming
 // W3C traceparent (as injected by an upstream caller like sop3) is extracted,
-// and the WeKnora root span inherits the upstream trace id — so in LiteFuse
-// the WeKnora trace and the upstream caller's trace are the same trace.
+// and the Gamelib root span inherits the upstream trace id — so in LiteFuse
+// the Gamelib trace and the upstream caller's trace are the same trace.
 func TestTraceparentPropagation(t *testing.T) {
 	m, exp := newTestManager(t)
 
@@ -388,20 +388,20 @@ func TestTraceparentPropagation(t *testing.T) {
 
 	// The HTTP middleware extracts the traceparent into the request context.
 	httpCtx := propagator.Extract(context.Background(), carrier)
-	_, trace := m.StartTrace(httpCtx, TraceOptions{Name: "weknora-root"})
+	_, trace := m.StartTrace(httpCtx, TraceOptions{Name: "gamelib-root"})
 	trace.Finish(nil, nil)
 
 	for _, s := range exp.GetSpans() {
-		if s.Name != "weknora-root" {
+		if s.Name != "gamelib-root" {
 			continue
 		}
 		if s.SpanContext.TraceID() != remoteTraceID {
-			t.Errorf("weknora root trace id = %s, want upstream %s (traceparent not inherited)",
+			t.Errorf("gamelib root trace id = %s, want upstream %s (traceparent not inherited)",
 				s.SpanContext.TraceID(), remoteTraceID)
 		}
 		return
 	}
-	t.Fatal("weknora-root span not exported")
+	t.Fatal("gamelib-root span not exported")
 }
 
 // TestAttachTraceparent_FollowUpJoinsOriginatingTrace is the follow-up

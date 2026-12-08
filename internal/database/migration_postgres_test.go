@@ -9,25 +9,25 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/stretchr/testify/require"
 )
 
 // TestPostgresMigrationsServeAgentHistory runs the versioned migrations against
-// a real PostgreSQL. Skipped unless WEKNORA_MIGRATION_TEST_POSTGRES_DSN points
+// a real PostgreSQL. Skipped unless GAMELIB_MIGRATION_TEST_POSTGRES_DSN points
 // at a disposable database, for example:
 //
-//	docker run -d --rm -e POSTGRES_PASSWORD=pg -e POSTGRES_DB=weknora -p 55432:5432 \
-//	  paradedb/paradedb:v0.22.6-pg17
-//	WEKNORA_MIGRATION_TEST_POSTGRES_DSN=postgres://postgres:pg@localhost:55432/weknora?sslmode=disable
+//	docker run -d --rm -e POSTGRES_PASSWORD=pg -e POSTGRES_DB=gamelib -p 55432:5432 \
+//	  paradedb/paradedb:v0.25.11-pg17
+//	GAMELIB_MIGRATION_TEST_POSTGRES_DSN=postgres://postgres:pg@localhost:55432/gamelib?sslmode=disable
 //
 // It checks what SQLite cannot: that 000106 builds its index CONCURRENTLY
 // through golang-migrate (which fails inside a transaction block), in both
 // directions, and that the agent history queries walk it without sorting.
 func TestPostgresMigrationsServeAgentHistory(t *testing.T) {
-	dsn := os.Getenv("WEKNORA_MIGRATION_TEST_POSTGRES_DSN")
+	dsn := os.Getenv("GAMELIB_MIGRATION_TEST_POSTGRES_DSN")
 	if dsn == "" {
-		t.Skip("set WEKNORA_MIGRATION_TEST_POSTGRES_DSN to run PostgreSQL migration tests")
+		t.Skip("set GAMELIB_MIGRATION_TEST_POSTGRES_DSN to run PostgreSQL migration tests")
 	}
 	root := sqliteRepoRoot(t)
 	chdirAndRestore(t, root)
@@ -45,22 +45,30 @@ func TestPostgresMigrationsServeAgentHistory(t *testing.T) {
 	require.False(t, dirty)
 	requirePostgresIndexValid(t, db)
 
-	// Down and up again: DROP/CREATE INDEX CONCURRENTLY through golang-migrate.
-	m, err := migrate.New("file://migrations/versioned", dsn)
+	// Exercise this index through the migrate driver without rolling back the
+	// project's irreversible removal of shared spaces.
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _, _ = m.Close() })
-	require.NoError(t, m.Steps(-1))
+	driver, err := postgres.WithConnection(ctx, conn, &postgres.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = driver.Close() })
+	runIndexMigration := func(direction string) {
+		t.Helper()
+		path := filepath.Join(root, "migrations", "versioned", "000106_messages_session_created_index."+direction+".sql")
+		sqlFile, err := os.Open(path)
+		require.NoError(t, err)
+		defer sqlFile.Close()
+		require.NoError(t, driver.Run(sqlFile))
+	}
+	runIndexMigration("down")
 	var indexes int
 	require.NoError(t, db.QueryRow(
 		"SELECT count(*) FROM pg_class WHERE relname = 'idx_messages_session_created_id'").Scan(&indexes))
 	require.Zero(t, indexes, "the down migration drops the index")
-	require.NoError(t, m.Steps(1))
+	runIndexMigration("up")
 	requirePostgresIndexValid(t, db)
 
-	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
 	// An empty table is always cheapest to scan; rule the scan out to see
 	// which index the planner can use and whether it still has to sort.
 	_, err = conn.ExecContext(ctx, "SET enable_seqscan = off")

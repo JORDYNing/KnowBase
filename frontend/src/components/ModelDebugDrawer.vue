@@ -54,6 +54,7 @@
               v-for="model in filteredModels"
               :key="model.id"
               :value="model.id!"
+              :disabled="model.available === false"
               :label="modelLabel(model)"
             >
               <div class="model-option">
@@ -324,7 +325,7 @@ const showFilePicker = computed(() => selectedModel.value?.type === 'ASR'
 const needsFile = computed(() => useImageMode.value || ['VLLM', 'ASR'].includes(selectedModel.value?.type || ''))
 const documents = computed(() => documentsText.value.split('\n').map(item => item.trim()).filter(Boolean))
 const canRun = computed(() => {
-  if (!selectedModel.value) return false
+  if (!selectedModel.value || selectedModel.value.available === false) return false
   if (useSimilarityMode.value) return !!input.value.trim() && (documents.value.length > 0 || !!file.value)
   if (needsFile.value && !file.value) return false
   if (['ASR', 'VLLM'].includes(selectedModel.value.type) || (selectedModel.value.type === 'Embedding' && useImageMode.value)) return true
@@ -457,7 +458,7 @@ const ensureDefaultSelection = () => {
   if (!types.some(option => option.value === selectedModelType.value)) {
     selectedModelType.value = types[0].value
   }
-  const models = filteredModels.value
+  const models = filteredModels.value.filter(model => model.available !== false)
   if (!models.some(model => model.id === selectedModelId.value)) {
     selectedModelId.value = models[0]?.id || ''
   }
@@ -492,7 +493,7 @@ const resetResult = () => {
 const selectModelType = (type: DebugModelType) => {
   if (selectedModelType.value === type) return
   selectedModelType.value = type
-  selectedModelId.value = filteredModels.value[0]?.id || ''
+  selectedModelId.value = filteredModels.value.find(model => model.available !== false)?.id || ''
   input.value = ''
   documentsText.value = ''
   file.value = null

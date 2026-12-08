@@ -17,26 +17,26 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models/limiter"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models/limiter"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // pubsubChannelBase is the Redis channel base for system_settings change
 // notifications. Mirrors the convention from approval/gate.go: optional
-// suffix WEKNORA_REDIS_NAMESPACE so two deployments sharing one Redis
+// suffix GAMELIB_REDIS_NAMESPACE so two deployments sharing one Redis
 // instance don't cross-talk.
-const pubsubChannelBase = "weknora:system_settings:changed"
+const pubsubChannelBase = "gamelib:system_settings:changed"
 
 // pubsubChannel resolves the effective channel name (with optional
 // namespace suffix). Called both at publish time and inside the
 // subscriber loop — keep it pure.
 func pubsubChannel() string {
-	if ns := strings.TrimSpace(os.Getenv("WEKNORA_REDIS_NAMESPACE")); ns != "" {
+	if ns := strings.TrimSpace(os.Getenv("GAMELIB_REDIS_NAMESPACE")); ns != "" {
 		return pubsubChannelBase + ":" + ns
 	}
 	return pubsubChannelBase
@@ -136,26 +136,24 @@ var registry = map[string]settingSpec{
 			"仅系统管理员可打开；打开后立即生效，无需重启。私有化单机且已挂载 daemon socket，或配置了带 TLS 的远程 tcp:// 时再启用。",
 	},
 	"auth.registration_mode": {
-		Type:     "string",
-		EnvName:  "", // No env fallback — handler passes cfg.Auth.RegistrationMode as default
-		Default:  "self_serve",
-		Enum:     []string{"self_serve", "invite_register", "invite_only"},
-		Category: "auth",
-		Description: "注册模式。self_serve = 开放注册；invite_register = 仅持有效邀请链接的新用户可注册；" +
-			"invite_only = 禁止注册，邀请仅供已有账号加入空间。保存后立即生效。",
+		Type:        "string",
+		EnvName:     "", // No env fallback — handler passes cfg.Auth.RegistrationMode as default
+		Default:     "invite_only",
+		Enum:        []string{"invite_only"},
+		Category:    "auth",
+		Description: "团队部署固定关闭密码及邀请注册，仅通过飞书认证创建账号。此兼容设置只读。",
 	},
 	"auth.default_tenant_mode": {
-		Type:     "string",
-		EnvName:  "WEKNORA_AUTH_DEFAULT_TENANT_MODE",
-		Default:  "create_personal",
-		Enum:     []string{"create_personal", "tenantless"},
-		Category: "auth",
-		Description: "公开注册成功后的默认空间策略。create_personal = 自动创建个人空间并设为 Owner；" +
-			"tenantless = 仅创建用户，等待接受邀请或主动创建空间。修改后只影响新注册用户。",
+		Type:        "string",
+		EnvName:     "GAMELIB_AUTH_DEFAULT_TENANT_MODE",
+		Default:     "tenantless",
+		Enum:        []string{"tenantless"},
+		Category:    "auth",
+		Description: "团队部署固定仅创建用户身份，审批通过后加入团队知识空间，不创建个人空间。此兼容设置只读。",
 	},
 	"auth.complex_password_enabled": {
 		Type:     "bool",
-		EnvName:  "WEKNORA_AUTH_COMPLEX_PASSWORD_ENABLED",
+		EnvName:  "GAMELIB_AUTH_COMPLEX_PASSWORD_ENABLED",
 		Default:  false,
 		Category: "auth",
 		Description: "是否启用复杂密码。开启后密码必须包含大小写字母、数字和特殊字符。" +
@@ -182,25 +180,24 @@ var registry = map[string]settingSpec{
 	// tenant.max_owned_per_user caps how many tenants a single non-superuser
 	// can create (and Own) via self-service POST /tenants. Read on every
 	// request — UI edits take effect immediately, no restart required. The
-	// EnvName is the same WEKNORA_TENANT_MAX_OWNED_PER_USER that
+	// EnvName is the same GAMELIB_TENANT_MAX_OWNED_PER_USER that
 	// applyAuthAndTenantDefaults parses at boot, so a deployment that
 	// hasn't created a DB row keeps reading from env exactly as before.
 	// 0 = use the in-code default (10); negative = disable the cap entirely.
 	"tenant.max_owned_per_user": {
 		Type:     "int",
-		EnvName:  "WEKNORA_TENANT_MAX_OWNED_PER_USER",
+		EnvName:  "GAMELIB_TENANT_MAX_OWNED_PER_USER",
 		Default:  int64(10),
 		Category: "tenant",
 		Description: "每个非超管用户通过自助创建可拥有的最大空间数。每次创建空间时实时读取，" +
 			"修改后立即生效。0 表示使用内置默认值 10；负数表示完全关闭限制（不建议在公开部署使用）。",
 	},
 	"tenant.self_service_creation_enabled": {
-		Type:     "bool",
-		EnvName:  "WEKNORA_TENANT_SELF_SERVICE_CREATION_ENABLED",
-		Default:  true,
-		Category: "tenant",
-		Description: "是否允许非超管用户主动创建空间。关闭后，普通用户只能通过邀请加入已有空间；" +
-			"跨空间超管仍可创建。修改后立即生效。",
+		Type:        "bool",
+		EnvName:     "GAMELIB_TENANT_SELF_SERVICE_CREATION_ENABLED",
+		Default:     false,
+		Category:    "tenant",
+		Description: "团队部署固定禁止用户创建知识空间，通过审批加入已有团队。此兼容设置只读。",
 	},
 	// tenant.default_storage_quota_gb is the default storage quota (in GB)
 	// applied to a newly-created tenant when the caller doesn't specify
@@ -211,12 +208,20 @@ var registry = map[string]settingSpec{
 	// 0 or negative = use the in-code default (10 GB).
 	"tenant.default_storage_quota_gb": {
 		Type:     "int",
-		EnvName:  "WEKNORA_TENANT_DEFAULT_STORAGE_QUOTA_GB",
+		EnvName:  "GAMELIB_TENANT_DEFAULT_STORAGE_QUOTA_GB",
 		Default:  int64(10),
 		Category: "tenant",
 		Description: "新建空间时默认分配的存储配额（GB），包含向量、原文、文本、索引等。" +
 			"仅在创建时读取，修改后只对之后新建的空间生效，不会回写已存在的空间。" +
 			"0 或负数表示使用内置默认值 10GB。",
+	},
+	"tenant.default_storage_quota_mb": {
+		Type:     "int",
+		EnvName:  "GAMELIB_TENANT_DEFAULT_STORAGE_QUOTA_MB",
+		Default:  int64(0),
+		Category: "tenant",
+		Description: "新空间默认存储配额（MB），包括注册自动创建的个人空间。" +
+			"正数优先于 GB 配额；0 或负数沿用 GB 设置。仅新建空间时读取，不自动修改现有空间。",
 	},
 	// tenant.auto_create_api_key restores the legacy behaviour where creating
 	// a tenant also minted a full-access API key and returned its plaintext
@@ -224,11 +229,11 @@ var registry = map[string]settingSpec{
 	// are created explicitly via tenant_api_keys), which is a breaking change
 	// for integrations that relied on the create response carrying a key.
 	// Deployments that need the old behaviour set this to true (or the
-	// WEKNORA_TENANT_AUTO_CREATE_API_KEY env var). Default false keeps the
+	// GAMELIB_TENANT_AUTO_CREATE_API_KEY env var). Default false keeps the
 	// current, safer no-implicit-key behaviour. Read at create time only.
 	"tenant.auto_create_api_key": {
 		Type:     "bool",
-		EnvName:  "WEKNORA_TENANT_AUTO_CREATE_API_KEY",
+		EnvName:  "GAMELIB_TENANT_AUTO_CREATE_API_KEY",
 		Default:  false,
 		Category: "tenant",
 		Description: "创建空间时是否自动生成一个全量权限（full_access）的 API Key，并在创建接口的响应中返回其明文 token。" +
@@ -238,7 +243,7 @@ var registry = map[string]settingSpec{
 	// tenant.auto_accept_invitation: invite = auto-join switch (default false).
 	"tenant.auto_accept_invitation": {
 		Type:     "bool",
-		EnvName:  "WEKNORA_TENANT_AUTO_ACCEPT_INVITATION",
+		EnvName:  "GAMELIB_TENANT_AUTO_ACCEPT_INVITATION",
 		Default:  false,
 		Category: "tenant",
 		Description: "全局开关：开启后，空间管理员通过邮箱邀请已注册用户加入空间时，" +
@@ -247,7 +252,7 @@ var registry = map[string]settingSpec{
 	},
 	"asynq.core_concurrency": {
 		Type:            "int",
-		EnvName:         "WEKNORA_ASYNQ_CORE_CONCURRENCY",
+		EnvName:         "GAMELIB_ASYNQ_CORE_CONCURRENCY",
 		Default:         int64(types.DefaultCoreWorkerConcurrency),
 		Category:        "worker",
 		RequiresRestart: true,
@@ -255,7 +260,7 @@ var registry = map[string]settingSpec{
 	},
 	"asynq.postprocess_concurrency": {
 		Type:            "int",
-		EnvName:         "WEKNORA_ASYNQ_POSTPROCESS_CONCURRENCY",
+		EnvName:         "GAMELIB_ASYNQ_POSTPROCESS_CONCURRENCY",
 		Default:         int64(types.DefaultPostProcessWorkerConcurrency),
 		Category:        "worker",
 		RequiresRestart: true,
@@ -263,7 +268,7 @@ var registry = map[string]settingSpec{
 	},
 	"asynq.enrichment_concurrency": {
 		Type:            "int",
-		EnvName:         "WEKNORA_ASYNQ_ENRICHMENT_CONCURRENCY",
+		EnvName:         "GAMELIB_ASYNQ_ENRICHMENT_CONCURRENCY",
 		Default:         int64(types.DefaultEnrichmentWorkerConcurrency),
 		Category:        "worker",
 		RequiresRestart: true,
@@ -271,7 +276,7 @@ var registry = map[string]settingSpec{
 	},
 	"asynq.maintenance_concurrency": {
 		Type:            "int",
-		EnvName:         "WEKNORA_ASYNQ_MAINTENANCE_CONCURRENCY",
+		EnvName:         "GAMELIB_ASYNQ_MAINTENANCE_CONCURRENCY",
 		Default:         int64(types.DefaultMaintenanceWorkerConcurrency),
 		Category:        "worker",
 		RequiresRestart: true,
@@ -279,7 +284,7 @@ var registry = map[string]settingSpec{
 	},
 	"asynq.shared_concurrency": {
 		Type:            "int",
-		EnvName:         "WEKNORA_ASYNQ_SHARED_CONCURRENCY",
+		EnvName:         "GAMELIB_ASYNQ_SHARED_CONCURRENCY",
 		Default:         int64(types.DefaultSharedWorkerConcurrency),
 		Category:        "worker",
 		RequiresRestart: true,
@@ -288,10 +293,10 @@ var registry = map[string]settingSpec{
 	// asynq.wiki_concurrency is the size of the DEDICATED wiki worker pool,
 	// separate from the upstream pools. Read once when the wiki asynq server
 	// starts — changing it in the UI requires a process restart. Mirrors
-	// WEKNORA_WIKI_ASYNQ_CONCURRENCY (default 8).
+	// GAMELIB_WIKI_ASYNQ_CONCURRENCY (default 8).
 	"asynq.wiki_concurrency": {
 		Type:            "int",
-		EnvName:         "WEKNORA_WIKI_ASYNQ_CONCURRENCY",
+		EnvName:         "GAMELIB_WIKI_ASYNQ_CONCURRENCY",
 		Default:         int64(types.DefaultWikiWorkerConcurrency),
 		Category:        "worker",
 		RequiresRestart: true,
@@ -305,11 +310,11 @@ var registry = map[string]settingSpec{
 	// limiter governor; a runtime bridge (applyModelMaxConcurrency) pushes UI
 	// edits into limiter.SetGlobalLimit so no restart is needed. Individual
 	// models may override this via their own max_concurrency parameter.
-	// Mirrors WEKNORA_MODEL_MAX_CONCURRENCY (default 32). 0/negative disables
+	// Mirrors GAMELIB_MODEL_MAX_CONCURRENCY (default 32). 0/negative disables
 	// the default cap.
 	"model.max_concurrency": {
 		Type:     "int",
-		EnvName:  "WEKNORA_MODEL_MAX_CONCURRENCY",
+		EnvName:  "GAMELIB_MODEL_MAX_CONCURRENCY",
 		Default:  int64(32),
 		Category: "worker",
 		Description: "后台任务（文档入库/富化）对单个模型的默认并发上限，按模型 ID 全副本共享。" +
@@ -556,7 +561,7 @@ func (s *systemSettingService) applySSRFWhitelist(ctx context.Context) {
 // Called at preload (initial sync), after Update (this replica's edit), and
 // after reload (peer's edit via pubsub).
 func (s *systemSettingService) applyModelMaxConcurrency(ctx context.Context) {
-	limit := int(s.GetInt(ctx, "model.max_concurrency", "WEKNORA_MODEL_MAX_CONCURRENCY", 32))
+	limit := int(s.GetInt(ctx, "model.max_concurrency", "GAMELIB_MODEL_MAX_CONCURRENCY", 32))
 	limiter.SetGlobalLimit(limit)
 	logger.Infof(ctx, "[system_settings] model.max_concurrency applied (limit=%d)", limit)
 }
@@ -614,7 +619,23 @@ func (s *systemSettingService) publishChange(ctx context.Context, key string) {
 // upstream business code (file upload, etc.) gets a usable answer
 // instead of a 500. This is the deliberate degradation policy spelled
 // out in the interface comment.
+func fixedTeamSetting(key string) (types.JSON, bool) {
+	switch key {
+	case "auth.registration_mode":
+		return types.JSON(`"invite_only"`), true
+	case "auth.default_tenant_mode":
+		return types.JSON(`"tenantless"`), true
+	case "tenant.self_service_creation_enabled":
+		return types.JSON(`false`), true
+	default:
+		return nil, false
+	}
+}
+
 func (s *systemSettingService) resolveRaw(ctx context.Context, key string) (raw types.JSON, fromDB bool) {
+	if value, fixed := fixedTeamSetting(key); fixed {
+		return value, true
+	}
 	spec, known := registry[key]
 	if s.loaded.Load() {
 		s.mu.RLock()
@@ -756,6 +777,48 @@ func (s *systemSettingService) GetStringList(ctx context.Context, key string, en
 // override are returned as virtual rows using the effective fallback
 // value (ENV/config/default), so merely migrating the schema never
 // changes runtime behaviour.
+// SummarizeSystemSettings excludes unknown rows and secrets. Registry metadata
+// is authoritative, so a stray database row cannot introduce arbitrary config
+// fields into the assistant's catalog. Values remain JSON to preserve type.
+func SummarizeSystemSettings(rows []*types.SystemSetting, key string) []types.SystemSettingSummary {
+	out := []types.SystemSettingSummary{}
+	for _, row := range rows {
+		if row == nil || (key != "" && row.Key != key) {
+			continue
+		}
+		spec, known := registry[row.Key]
+		if !known {
+			continue
+		}
+		item := types.SystemSettingSummary{
+			Key: row.Key, ValueType: spec.Type, Category: spec.Category,
+			Description: spec.Description, RequiresRestart: spec.RequiresRestart, Enum: spec.Enum, ValueHidden: true,
+		}
+		if !row.IsSecret && json.Valid(row.Value) && len(row.Value) <= 4096 {
+			// Check the value against the declared type before returning it.
+			var value any
+			decoder := json.NewDecoder(bytes.NewReader(row.Value))
+			decoder.UseNumber()
+			if decoder.Decode(&value) == nil {
+				if number, ok := value.(json.Number); ok {
+					parsed, err := number.Int64()
+					if err != nil {
+						out = append(out, item)
+						continue
+					}
+					value = parsed
+				}
+				if encoded, err := encodeForType(spec.Type, value); err == nil {
+					item.ValueJSON = string(encoded)
+					item.ValueHidden = false
+				}
+			}
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func (s *systemSettingService) List(ctx context.Context) ([]*types.SystemSetting, error) {
 	rows, err := s.repo.List(ctx)
 	if err != nil {
@@ -779,6 +842,13 @@ func (s *systemSettingService) List(ctx context.Context) ([]*types.SystemSetting
 
 	for _, key := range keys {
 		spec := registry[key]
+		if value, fixed := fixedTeamSetting(key); fixed {
+			row := s.virtualSetting(key, spec)
+			row.Value = value
+			out = append(out, row)
+			delete(byKey, key)
+			continue
+		}
 		if row := byKey[key]; row != nil {
 			row.Enum = spec.Enum
 			if isBootstrapDefaultRow(row, spec) {
@@ -811,6 +881,11 @@ func (s *systemSettingService) List(ctx context.Context) ([]*types.SystemSetting
 // Enriches the row with registry-side `Enum` for the same UI reason
 // as List.
 func (s *systemSettingService) Get(ctx context.Context, key string) (*types.SystemSetting, error) {
+	if value, fixed := fixedTeamSetting(key); fixed {
+		row := s.virtualSetting(key, registry[key])
+		row.Value = value
+		return row, nil
+	}
 	spec, ok := registry[key]
 	if !ok {
 		return nil, fmt.Errorf("unknown setting key %q", key)
@@ -881,17 +956,7 @@ func (s *systemSettingService) fallbackJSONForSpec(key string, spec settingSpec)
 			}
 		}
 	}
-	if key == "auth.registration_mode" {
-		mode := config.AuthRegistrationModeSelfServe
-		if s.cfg != nil && s.cfg.Auth != nil {
-			if configured := strings.TrimSpace(s.cfg.Auth.RegistrationMode); configured != "" {
-				mode = configured
-			}
-		}
-		if encoded, err := encodeForType(spec.Type, mode); err == nil {
-			return encoded
-		}
-	}
+
 	encoded, err := encodeDefault(spec)
 	if err != nil {
 		return types.JSON(`null`)
@@ -938,6 +1003,9 @@ func jsonEqual(a, b types.JSON) bool {
 // Returns the persisted row (re-read from DB so updated_at /
 // last_modified_by are fresh).
 func (s *systemSettingService) Update(ctx context.Context, key string, rawValue any) (*types.SystemSetting, error) {
+	if _, fixed := fixedTeamSetting(key); fixed {
+		return nil, fmt.Errorf("setting %q is fixed by team workspace policy", key)
+	}
 	spec, ok := registry[key]
 	if !ok {
 		return nil, fmt.Errorf("unknown setting key %q", key)
@@ -1062,6 +1130,9 @@ func (s *systemSettingService) Update(ctx context.Context, key string, rawValue 
 // Unknown keys still 400 — we don't want a typo on the URL to silently
 // pretend it cleared something.
 func (s *systemSettingService) Reset(ctx context.Context, key string) error {
+	if _, fixed := fixedTeamSetting(key); fixed {
+		return fmt.Errorf("setting %q is fixed by team workspace policy", key)
+	}
 	spec, ok := registry[key]
 	if !ok {
 		return fmt.Errorf("unknown setting key %q", key)

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 const (
@@ -138,6 +138,25 @@ func recordKBActivity(
 		}
 		if _, exists := activityDetails["api_key_name"]; !exists && name != "" {
 			activityDetails["api_key_name"] = name
+		}
+	}
+	if agent, ok := types.AuditAgentActionFromContext(ctx); ok {
+		if _, exists := activityDetails["via"]; !exists {
+			activityDetails["via"] = "agent"
+		}
+		if _, exists := activityDetails["agent_session_id"]; !exists && agent.SessionID != "" {
+			activityDetails["agent_session_id"] = agent.SessionID
+		}
+		if _, exists := activityDetails["agent_id"]; !exists && agent.AgentID != "" {
+			activityDetails["agent_id"] = agent.AgentID
+		}
+		if _, exists := activityDetails["agent_operation"]; !exists && agent.Operation != "" {
+			activityDetails["agent_operation"] = agent.Operation
+		}
+	}
+	if via := types.ActingViaFromContext(ctx); via != "" {
+		if _, exists := activityDetails["agent_acting_via"]; !exists {
+			activityDetails["agent_acting_via"] = via
 		}
 	}
 	if task, ok := ctx.Value(kbActivityTaskContextKey{}).(kbActivityTaskMetadata); ok {

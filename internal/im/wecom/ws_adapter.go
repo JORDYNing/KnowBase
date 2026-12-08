@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/Tencent/WeKnora/internal/im"
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 	"github.com/gin-gonic/gin"
 )
 

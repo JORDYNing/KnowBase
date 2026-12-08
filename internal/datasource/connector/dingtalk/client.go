@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/datasource"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/datasource"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 const (
@@ -94,7 +94,7 @@ type node struct {
 }
 
 // binaryDocumentTypes maps the extension of an uploaded DingTalk file to the
-// MIME type WeKnora stores it under. Only formats WeKnora can parse are listed;
+// MIME type Gamelib stores it under. Only formats Gamelib can parse are listed;
 // native ALIDOC files have their own online read APIs and are absent on
 // purpose, as are media files that would be pointless to index as text.
 var binaryDocumentTypes = map[string]string{
@@ -128,7 +128,7 @@ func (n node) binaryContentType() (string, bool) {
 }
 
 // isBinaryDocument reports whether the node is an uploaded file this connector
-// can download and hand to WeKnora's own parsers.
+// can download and hand to Gamelib's own parsers.
 func (n node) isBinaryDocument() bool {
 	_, ok := n.binaryContentType()
 	return ok

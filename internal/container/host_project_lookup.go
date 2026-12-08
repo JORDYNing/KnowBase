@@ -9,9 +9,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/Tencent/WeKnora/internal/handler/session"
-	"github.com/Tencent/WeKnora/internal/localsandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/handler/session"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 type hostProjectLookupImpl struct {

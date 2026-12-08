@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,18 +22,18 @@ func TestParseSkillSource(t *testing.T) {
 	}{
 		{
 			name: "clawhub at-slug",
-			in:   "@lyingbug/weknora",
+			in:   "@lyingbug/gamelib",
 			want: parsedSkillSource{
 				Kind: skillSourceRegistry, Registry: defaultSkillRegistryOrigin,
-				Owner: "lyingbug", Slug: "weknora",
+				Owner: "lyingbug", Slug: "gamelib",
 			},
 		},
 		{
 			name: "clawhub page url",
-			in:   "https://clawhub.ai/lyingbug/weknora",
+			in:   "https://clawhub.ai/lyingbug/gamelib",
 			want: parsedSkillSource{
 				Kind: skillSourceRegistry, Registry: "https://clawhub.ai",
-				Owner: "lyingbug", Slug: "weknora",
+				Owner: "lyingbug", Slug: "gamelib",
 			},
 		},
 		{
@@ -370,6 +370,33 @@ func TestFetchSkillArchiveFromSkillsShInstallResolver(t *testing.T) {
 	require.Equal(t, "pdf-tools", bundle.Name)
 	require.Contains(t, bundle.Files, "run.py")
 	require.NotContains(t, bundle.Files, "README.md")
+}
+
+func TestFetchSkillArchiveFromUnfederatedSkillsShExplainsGitHubSource(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(server.Close)
+	allowLoopbackSkillFetch(t)
+
+	_, err := fetchSkillArchive(t.Context(),
+		server.URL+"/skills-sh/acedatacloud/skills/suno-music", server.Client())
+	require.ErrorIs(t, err, ErrSkillSourceInvalid)
+	require.ErrorContains(t, err, "not available through ClawHub")
+	require.ErrorContains(t, err, "GitHub folder URL")
+}
+
+func TestFetchSkillArchiveFromOtherSourceKeepsHTTPError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(server.Close)
+	allowLoopbackSkillFetch(t)
+
+	_, err := fetchSkillArchive(t.Context(), server.URL+"/demo.zip", server.Client())
+	require.ErrorIs(t, err, ErrSkillSourceInvalid)
+	require.ErrorContains(t, err, "download returned HTTP 404")
+	require.NotContains(t, err.Error(), "ClawHub federation")
 }
 
 func TestFetchSkillArchiveFromRegistry(t *testing.T) {

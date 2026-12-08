@@ -9,12 +9,12 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/models"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/catalog"
-	"github.com/Tencent/WeKnora/internal/models/internal/configcopy"
-	"github.com/Tencent/WeKnora/internal/models/providers"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/catalog"
+	"github.com/JORDYNing/KnowBase/internal/models/internal/configcopy"
+	"github.com/JORDYNing/KnowBase/internal/models/providers"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // OverlayFile is the schema of config/models.json. It mirrors pi's
@@ -218,10 +218,13 @@ func applyOverlayProvider(v *Provider, p OverlayProvider, baseDir string) error 
 	}
 	if len(p.Headers) > 0 {
 		headers := make(map[string]string, len(p.Headers))
+		overlayKeys := make(map[string]bool, len(p.Headers))
 		for k, val := range p.Headers {
 			headers[k] = interpolateEnv(val)
+			overlayKeys[k] = true
 		}
 		v.Headers = headers
+		v.OverlayHeaderKeys = overlayKeys
 	}
 	if p.Auth != "" {
 		v.Auth = p.Auth

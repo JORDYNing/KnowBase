@@ -1,6 +1,6 @@
 package dto
 
-import "github.com/Tencent/WeKnora/internal/types"
+import "github.com/JORDYNing/KnowBase/internal/types"
 
 // AuthLoginResponse is the HTTP-safe login / switch-tenant response shape.
 type AuthLoginResponse struct {

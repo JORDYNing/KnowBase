@@ -1,13 +1,10 @@
-// Package main is the main package for the WeKnora server
+// Package main is the main package for the Gamelib server
 // It contains the main function and the entry point for the server
 //
-// @title           WeKnora API
+// @title           Gamelib API
 // @version         1.0
-// @description     WeKnora 知识库管理系统 API 文档
+// @description     Gamelib 知识库管理系统 API 文档
 // @termsOfService  http://swagger.io/terms/
-//
-// @contact.name   WeKnora Github
-// @contact.url    https://github.com/Tencent/WeKnora
 //
 // @BasePath  /api/v1
 //
@@ -32,15 +29,28 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/container"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/runtime"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/container"
+	"github.com/JORDYNing/KnowBase/internal/envfile"
+	"github.com/JORDYNing/KnowBase/internal/handler"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 func main() {
+	// Load dotenv configuration before any container provider reads it.
+	// Explicit ENV_FILE is honored on every build; automatic .env.lite
+	// discovery is scoped to Lite builds (internal/handler.Edition is
+	// injected at build time), so a standard binary built in the repo root
+	// never picks up Lite defaults. Process variables remain authoritative.
+	if err := envfile.Load(handler.Edition == "lite"); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
+	}
+	// Dotenv loading happens after the logger package initialized, so
+	// re-apply file-based LOG_LEVEL / LOG_PATH (mirrors cmd/desktop).
+	logger.ConfigureFromEnv()
 	// Set Gin mode
 	if os.Getenv("GIN_MODE") == "release" {
 		gin.SetMode(gin.ReleaseMode)

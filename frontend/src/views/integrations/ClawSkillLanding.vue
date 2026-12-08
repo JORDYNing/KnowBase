@@ -9,10 +9,11 @@
         variant="claw"
         :label="$t('integrations.claw.installCta')"
         :hint="$t('integrations.claw.installCtaHint')"
-        @click="openClawHub"
+        :disabled="!downloadUrl"
+        @click="downloadSkill"
       >
         <template #icon>
-          <span class="ext-cta-emoji" role="img" :aria-label="$t('common.clawhubSkill')">🦞</span>
+          <span class="ext-cta-emoji" role="img" :aria-label="$t('common.gamelibSkill')">🦞</span>
         </template>
       </IntegrationExternalCta>
     </template>
@@ -104,9 +105,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { resolveSkillApiBaseUrl, skillDownloadUrl } from './skillIntegration'
 import { copyWithToast } from '@/utils/clipboard'
 import { useRouter } from 'vue-router'
-import { CLAWHUB_SKILL_URL } from '@/config/integrations'
 import { useApiBaseUrlDisplay } from '@/composables/useApiBaseUrlDisplay'
 import { useUIStore } from '@/stores/ui'
 import IntegrationLandingLayout from './IntegrationLandingLayout.vue'
@@ -127,15 +128,17 @@ const capabilityIcons: Record<(typeof capabilityKeys)[number], string> = {
   browse: 'view-list',
 }
 
-const installCommand = 'openclaw skills install @lyingbug/weknora'
+const installCommand = 'mkdir -p "$HOME/.openclaw/workspace/skills"\nunzip -o "$HOME/Downloads/gamelib-skill.zip" -d "$HOME/.openclaw/workspace/skills"'
+
+const downloadUrl = computed(() => skillDownloadUrl(apiBaseUrlDisplay.value, window.location.origin))
 
 const envExample = computed(() => {
-  const base = apiBaseUrlDisplay.value || 'https://your-server.com/api/v1'
-  return `export WEKNORA_BASE_URL="${base}"\nexport WEKNORA_API_KEY="sk-your-api-key"`
+  const base = resolveSkillApiBaseUrl(apiBaseUrlDisplay.value, window.location.origin) || 'https://your-server.com/api/v1'
+  return `export GAMELIB_BASE_URL="${base}"\nexport GAMELIB_API_KEY="sk-your-api-key"`
 })
 
-const openClawHub = () => {
-  window.open(CLAWHUB_SKILL_URL, '_blank', 'noopener,noreferrer')
+const downloadSkill = () => {
+  if (downloadUrl.value) window.open(downloadUrl.value, '_blank', 'noopener,noreferrer')
 }
 
 const openApiSettings = () => {

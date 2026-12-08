@@ -9,7 +9,7 @@
 | 沙箱配置列表/详情 | Viewer+；API Key 必须 full-access | Admin+；API Key 必须 full-access |
 | 沙箱实例清单、已安装技能及文件 | Admin+ | Admin+；API Key 必须 full-access |
 | 技能目录列表 | Viewer+，JWT | 目录增删、安装、包文件浏览需 Admin+；写组的 API Key 必须 full-access |
-| `/skills` 可用技能 | Viewer+，JWT | 只读，查询参数 sandbox_config_id；共享智能体另传 agent_id、agent_source_tenant_id |
+| `/skills` 可用技能 | Viewer+，JWT | 只读，查询参数 sandbox_config_id |
 | 会话交互终端 | 会话属主，仅登录 JWT | 取票据后建立 WebSocket |
 | `/me/env-vars*` | 已登录的当前调用者 | 仅修改自己，服务端推导身份；无额外管理员门槛，使用 Bearer JWT |
 
@@ -40,7 +40,8 @@ ConfigResponse 为 `{id,name,description,sandbox_type,config,created_at,updated_
 | `desktop_enabled` | bool | 声明所选模板是 Cube/E2B 桌面模板；已安装技能后不能切换 |
 | `allow_private_endpoints` | bool | 允许私网集群地址，不放行 link-local/云元数据 |
 | `env_vars` | map[string]string | 该沙箱配置的环境，值加密保存 |
-| `skill_rollout` | string | next_turn（默认）/new_session |
+| `skill_rollout` | string | next_turn（默认）/new_session；`allocation_mode=user` 时不生效，已有共用机器始终保留当前镜像 |
+| `allocation_mode` | string | session（默认，每会话一台）/user（同一用户共用）；只影响首次分配，不迁移已有会话 |
 | `network` | object | Cube/E2B 网络策略，见下 |
 | `cube` / `e2b` / `docker` | object | 与 sandbox_type 对应的连接配置 |
 | `volume_mount` | object | 可选卷配置；后端能力决定是否生效，不能仅凭字段存在认定支持 |
@@ -162,7 +163,9 @@ curl -N "$BASE/api/v1/sandbox-configs/cfg-1/skills/skill-1/install-events" \
 
 `GET /skills?sandbox_config_id=cfg-1` 返回可用于智能体的技能元数据 `{success,data:[{name,description}],skills_available}`，与管理员看到的全部安装记录不同。
 
-同时传 `agent_id` 和 `agent_source_tenant_id`（共享智能体的来源空间 ID）时，列出该共享智能体可 @ 的技能：沙箱配置取自智能体本身，忽略查询中的 `sandbox_config_id`；智能体技能范围为 `selected` 时只返回指定技能，禁用时返回空列表且 `skills_available:false`。调用者无权使用该智能体时返回 403。
+技能查询只使用当前空间中指定的沙箱配置；智能体的技能选择范围由调用方在已授权目录内过滤。
+
+助手通过 `skill.list` 调用此接口，必须传入 `agent.get` 返回的 `sandbox_config_id`（可为空）；仅投影 `name`、`description` 和 `skills_available`，空配置 ID 返回空列表且 `skills_available:false`，应提示用户在智能体编辑器选择沙箱；配置技能时使用返回的 `name`，不是安装记录 ID。
 
 ## 会话交互终端
 
@@ -187,7 +190,7 @@ WebSocket 握手，不走普通认证中间件：
 | --- | --- | --- |
 | `ticket` | 是 | 上一步取得的票据，绑定用户、空间、会话和签发时的 access token |
 | `provision` | 否 | `1` 表示允许创建或唤醒沙箱（可能计费）；省略时只连接正在运行的沙箱 |
-| `agent_id` / `agent_source_tenant_id` | 否 | 与 `provision=1` 一起使用，指定按哪个智能体（含共享智能体）的沙箱配置创建 |
+| `agent_id` | 否 | 与 `provision=1` 一起使用，指定当前空间智能体的沙箱配置 |
 | `cols` / `rows` | 否 | 初始终端尺寸 |
 | `pty_id` | 否 | 重新接上之前 `ready` 帧返回的 Shell 进程 |
 
@@ -213,7 +216,7 @@ WebSocket 握手，不走普通认证中间件：
 | PUT | `/me/env-vars/sandbox` | `{sandbox_config_id,name,value}` |
 | DELETE | `/me/env-vars/sandbox` | `{sandbox_config_id,name}` |
 
-读取为 `{success,data:[{sandbox_config_id,sandbox_config_name,description,vars,skills}]}`，source 标明 user/workspace/unset 等状态。设置/删除成功返回 success；删未设置项返回 404。个人沙箱变量拒绝 WEKNORA_ 前缀和 PATH 等保留名；技能声明变量可使用所需的 WEKNORA_* 凭据名。
+读取为 `{success,data:[{sandbox_config_id,sandbox_config_name,description,vars,skills}]}`，source 标明 user/workspace/unset 等状态。设置/删除成功返回 success；删未设置项返回 404。个人沙箱变量拒绝 GAMELIB_ 前缀和 PATH 等保留名；技能声明变量可使用所需的 GAMELIB_* 凭据名。
 
 ```bash
 curl -X PUT "$BASE/api/v1/me/env-vars/skill" \

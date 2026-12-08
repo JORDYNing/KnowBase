@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // newEvalChatModel builds a bare OpenAI-compatible client from the
@@ -16,15 +16,15 @@ import (
 // model row — just an endpoint.
 func newEvalChatModel(modelID string) (chat.Chat, error) {
 	baseURL := strings.TrimSpace(firstNonEmpty(
-		os.Getenv("WEKNORA_MEMORY_EVAL_BASE_URL"),
+		os.Getenv("GAMELIB_MEMORY_EVAL_BASE_URL"),
 		os.Getenv("OPENAI_BASE_URL"),
 	))
 	apiKey := strings.TrimSpace(firstNonEmpty(
-		os.Getenv("WEKNORA_MEMORY_EVAL_API_KEY"),
+		os.Getenv("GAMELIB_MEMORY_EVAL_API_KEY"),
 		os.Getenv("OPENAI_API_KEY"),
 	))
 	if baseURL == "" {
-		return nil, errors.New("set WEKNORA_MEMORY_EVAL_BASE_URL (or OPENAI_BASE_URL)")
+		return nil, errors.New("set GAMELIB_MEMORY_EVAL_BASE_URL (or OPENAI_BASE_URL)")
 	}
 	return chat.NewChat(&chat.ChatConfig{
 		Source:    types.ModelSourceRemote,

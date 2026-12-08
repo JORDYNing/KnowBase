@@ -9,6 +9,9 @@ COMMIT_ID="unknown"
 BUILD_TIME="unknown"
 GO_VERSION="unknown"
 
+# Resolve build metadata against this checkout even when called from another directory.
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
+
 # 获取版本号
 if [ -f "VERSION" ]; then
     VERSION=$(cat VERSION | tr -d '\n\r')
@@ -68,7 +71,7 @@ EOF
         ;;
     "ldflags")
         # 输出Go ldflags格式
-        echo "-X 'github.com/Tencent/WeKnora/internal/handler.Version=$VERSION' -X 'github.com/Tencent/WeKnora/internal/handler.Edition=$EDITION' -X 'github.com/Tencent/WeKnora/internal/handler.CommitID=$COMMIT_ID' -X 'github.com/Tencent/WeKnora/internal/handler.BuildTime=$BUILD_TIME' -X 'github.com/Tencent/WeKnora/internal/handler.GoVersion=$GO_VERSION'"
+        echo "-X 'github.com/JORDYNing/KnowBase/internal/handler.Version=$VERSION' -X 'github.com/JORDYNing/KnowBase/internal/handler.Edition=$EDITION' -X 'github.com/JORDYNing/KnowBase/internal/handler.CommitID=$COMMIT_ID' -X 'github.com/JORDYNing/KnowBase/internal/handler.BuildTime=$BUILD_TIME' -X 'github.com/JORDYNing/KnowBase/internal/handler.GoVersion=$GO_VERSION'"
         ;;
     "info")
         # 输出信息格式

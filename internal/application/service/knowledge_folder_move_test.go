@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/access"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/access"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -49,7 +49,7 @@ func folderMoveContext() context.Context {
 		},
 		Caller:            types.CallerFromContext(ctx),
 		EffectiveTenantID: 1,
-		Permission:        types.OrgRoleEditor,
+		Permission:        types.KBPermissionWrite,
 	}).Context(
 		ctx,
 	)

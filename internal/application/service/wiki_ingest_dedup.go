@@ -7,9 +7,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/searchutil"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/searchutil"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // Pre-filtering candidate existing pages before the dedup LLM call.
@@ -296,6 +296,11 @@ func (s *wikiIngestService) claimWikiIdentitySlug(
 		return proposedSlug
 	}
 
+	if batchCtx != nil {
+		if frozen := batchCtx.frozenIdentityClaims[pageType+"\x00"+identity]; frozen != "" {
+			return frozen
+		}
+	}
 	claim := proposedSlug
 	usedRedis := false
 	claimKey := wikiIdentityClaimPrefix + kbID + ":" + pageType + ":" + identity

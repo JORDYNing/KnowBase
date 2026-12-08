@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -353,7 +353,7 @@ func (s *obsFileService) SaveBytes(ctx context.Context, data []byte, tenantID ui
 		Key:         aws.String(objectKey),
 		Body:        strings.NewReader(string(data)),
 		ContentType: aws.String("application/octet-stream"),
-		ACL:         "public-read",
+		// ACL:         "public-read",
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to upload bytes to OBS: %w", err)

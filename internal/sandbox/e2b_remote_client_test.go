@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	e2b "github.com/matiasinsaurralde/go-e2b"
 	"github.com/stretchr/testify/require"
 )
@@ -414,12 +414,12 @@ func TestE2BRemoteClientCreateSnapshot(t *testing.T) {
 	handle, err := client.Create(ctx, RemoteCreateRequest{TemplateID: "template-a"})
 	require.NoError(t, err)
 
-	ref, err := client.CreateSnapshot(ctx, handle.ID(), "weknora-sk-cfg1-g1")
+	ref, err := client.CreateSnapshot(ctx, handle.ID(), "gamelib-sk-cfg1-g1")
 
 	require.NoError(t, err)
 	require.Equal(t, "snap-1", ref.ID)
-	require.Equal(t, []string{"weknora-sk-cfg1-g1"}, ref.Names)
-	require.Equal(t, "weknora-sk-cfg1-g1", mock.snapshotCreateBody["name"])
+	require.Equal(t, []string{"gamelib-sk-cfg1-g1"}, ref.Names)
+	require.Equal(t, "gamelib-sk-cfg1-g1", mock.snapshotCreateBody["name"])
 	require.Equal(t, int32(1), mock.connectCount.Load())
 }
 
@@ -482,9 +482,9 @@ func TestE2BRemoteClientListSnapshotsPagesAllResults(t *testing.T) {
 	require.NoError(t, err)
 	second, err := client.Create(ctx, RemoteCreateRequest{TemplateID: "template-a"})
 	require.NoError(t, err)
-	firstRef, err := client.CreateSnapshot(ctx, first.ID(), "weknora-sk-cfg1-g1")
+	firstRef, err := client.CreateSnapshot(ctx, first.ID(), "gamelib-sk-cfg1-g1")
 	require.NoError(t, err)
-	secondRef, err := client.CreateSnapshot(ctx, first.ID(), "weknora-sk-cfg2-g1")
+	secondRef, err := client.CreateSnapshot(ctx, first.ID(), "gamelib-sk-cfg2-g1")
 	require.NoError(t, err)
 	_, err = client.CreateSnapshot(ctx, second.ID(), "other")
 	require.NoError(t, err)
@@ -519,7 +519,7 @@ func TestE2BRemoteClientListTemplatesInProgress(t *testing.T) {
 					writeJSON(w, http.StatusOK, []map[string]any{{
 						"templateID":  "template-weagentbox",
 						"buildID":     tc.buildID,
-						"names":       []string{"project/weknora"},
+						"names":       []string{"project/gamelib"},
 						"buildStatus": "in_progress",
 					}})
 				case "/templates/template-weagentbox/builds/" + tc.buildID + "/status":
@@ -561,8 +561,8 @@ func TestE2BRemoteClientListTemplatesReconcilesStandardTemplateBuildStatus(t *te
 			writeJSON(w, http.StatusOK, []map[string]any{{
 				"templateID":  "template-ready",
 				"buildID":     "build-success",
-				"names":       []string{"project/weknora"},
-				"aliases":     []string{"weknora"},
+				"names":       []string{"project/gamelib"},
+				"aliases":     []string{"gamelib"},
 				"buildStatus": "waiting",
 				"envdVersion": "0.4.0",
 			}})
@@ -591,7 +591,7 @@ func TestE2BRemoteClientListTemplatesReconcilesStandardTemplateBuildStatus(t *te
 	require.NoError(t, err)
 	require.Len(t, templates, 1)
 	require.True(t, templates[0].Standard)
-	require.Equal(t, "project/weknora", templates[0].Name)
+	require.Equal(t, "project/gamelib", templates[0].Name)
 	require.Equal(t, "ready", templates[0].Status)
 	require.Equal(t, int32(1), statusRequests.Load())
 }
@@ -606,7 +606,7 @@ func TestE2BRemoteClientListTemplatesIgnoresOlderSuccessfulBuild(t *testing.T) {
 			writeJSON(w, http.StatusOK, []map[string]any{{
 				"templateID":  "template-queued",
 				"buildID":     "build-queued",
-				"names":       []string{"project/weknora"},
+				"names":       []string{"project/gamelib"},
 				"buildStatus": "waiting",
 			}})
 		case "/templates/template-queued/builds/build-queued/status":
@@ -618,7 +618,7 @@ func TestE2BRemoteClientListTemplatesIgnoresOlderSuccessfulBuild(t *testing.T) {
 		case "/templates/template-queued":
 			writeJSON(w, http.StatusOK, map[string]any{
 				"templateID": "template-queued",
-				"names":      []string{"project/weknora"},
+				"names":      []string{"project/gamelib"},
 				"builds": []map[string]any{
 					{"buildID": "build-queued", "status": "waiting"},
 					{"buildID": "build-older", "status": "success"},
@@ -654,7 +654,7 @@ func TestE2BRemoteClientListTemplatesKeepsPendingWithoutBuildReference(t *testin
 			writeJSON(w, http.StatusOK, []map[string]any{{
 				"templateID":  "template-unbuilt",
 				"buildID":     "00000000-0000-0000-0000-000000000000",
-				"names":       []string{"project/weknora"},
+				"names":       []string{"project/gamelib"},
 				"buildStatus": "building",
 				"spawnCount":  0,
 			}})
@@ -688,7 +688,7 @@ func TestE2BRemoteClientListTemplatesKeepsPendingWithoutSuccessfulBuild(t *testi
 			writeJSON(w, http.StatusOK, []map[string]any{{
 				"templateID":  "template-fresh",
 				"buildID":     "build-fresh",
-				"names":       []string{"project/weknora"},
+				"names":       []string{"project/gamelib"},
 				"buildStatus": "building",
 			}})
 		case "/templates/template-fresh/builds/build-fresh/status":
@@ -733,7 +733,7 @@ func TestE2BRemoteClientListTemplatesReportsUntaggedBuilds(t *testing.T) {
 			writeJSON(w, http.StatusOK, []map[string]any{{
 				"templateID":  "template-untagged",
 				"buildID":     "00000000-0000-0000-0000-000000000000",
-				"names":       []string{"project/weknora"},
+				"names":       []string{"project/gamelib"},
 				"buildStatus": "waiting",
 				"buildCount":  2,
 			}})
@@ -773,7 +773,7 @@ func TestE2BRemoteClientListTemplatesKeepsPendingOnFirstBuild(t *testing.T) {
 			writeJSON(w, http.StatusOK, []map[string]any{{
 				"templateID":  "template-first",
 				"buildID":     "00000000-0000-0000-0000-000000000000",
-				"names":       []string{"project/weknora"},
+				"names":       []string{"project/gamelib"},
 				"buildStatus": "building",
 				"buildCount":  1,
 			}})
@@ -810,7 +810,7 @@ func TestE2BRemoteClientListTemplatesIgnoresSpawnCount(t *testing.T) {
 			writeJSON(w, http.StatusOK, []map[string]any{{
 				"templateID":  "template-spawned",
 				"buildID":     "build-x",
-				"names":       []string{"weknora"},
+				"names":       []string{"gamelib"},
 				"buildStatus": "waiting",
 				"spawnCount":  4,
 			}})
@@ -888,12 +888,12 @@ func TestE2BRemoteClientListTemplatesMarksDesktopSibling(t *testing.T) {
 		writeJSON(w, http.StatusOK, []map[string]any{
 			{
 				"templateID":  "tpl-cli",
-				"names":       []string{"weknora"},
+				"names":       []string{"gamelib"},
 				"buildStatus": "ready",
 			},
 			{
 				"templateID":  "tpl-desktop",
-				"names":       []string{"weknora-desktop"},
+				"names":       []string{"gamelib-desktop"},
 				"buildStatus": "ready",
 			},
 		})
@@ -969,7 +969,7 @@ func TestE2BEnsureDesktopTemplateBuildsDesktopImage(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/templates":
 			writeJSON(w, http.StatusOK, []map[string]any{{
 				"templateID":  "tpl-cli",
-				"names":       []string{"weknora"},
+				"names":       []string{"gamelib"},
 				"buildStatus": "ready",
 			}})
 		case r.Method == http.MethodPost && r.URL.Path == "/v3/templates":
@@ -1126,7 +1126,7 @@ func TestE2BSnapshotCreateDropsEnvVarsAfterProviderRejectsThem(t *testing.T) {
 	handle, err := client.Create(context.Background(), RemoteCreateRequest{
 		TemplateID:   "snap-1",
 		FromSnapshot: true,
-		EnvVars:      map[string]string{"WEKNORA_SKILL_OUTPUT_DIR": "/workspace/output"},
+		EnvVars:      map[string]string{"GAMELIB_SKILL_OUTPUT_DIR": "/workspace/output"},
 		Timeout: RemoteTimeoutPolicy{
 			Mode:       RemoteTimeoutExplicit,
 			Value:      time.Minute,
@@ -1154,7 +1154,7 @@ func TestE2BAliyunSnapshotCreateOmitsEnvVarsUpFront(t *testing.T) {
 	_, err := client.Create(context.Background(), RemoteCreateRequest{
 		TemplateID:   "snap-1",
 		FromSnapshot: true,
-		EnvVars:      map[string]string{"WEKNORA_SKILL_OUTPUT_DIR": "/workspace/output", "HF_TOKEN": "secret"},
+		EnvVars:      map[string]string{"GAMELIB_SKILL_OUTPUT_DIR": "/workspace/output", "HF_TOKEN": "secret"},
 		Timeout: RemoteTimeoutPolicy{
 			Mode:       RemoteTimeoutExplicit,
 			Value:      time.Minute,

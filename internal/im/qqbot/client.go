@@ -11,7 +11,8 @@ import (
 	"sync"
 	"time"
 
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/im"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 type Client struct {
@@ -168,7 +169,7 @@ func (c *Client) doJSON(ctx context.Context, method, url string, body any, out a
 	if out == nil {
 		return nil
 	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	if err := im.DecodeIMResponse(resp.Body, out); err != nil {
 		return fmt.Errorf("decode qqbot response: %w", err)
 	}
 	return nil

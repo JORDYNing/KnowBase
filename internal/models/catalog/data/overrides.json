@@ -481,6 +481,8 @@
         "id": "claude-fable-5-1",
         "api": "anthropic-messages",
         "compat": {
+          "supports_temperature": false,
+          "supports_top_p": false,
           "thinking_mode": "adaptive",
           "supports_effort": true
         },
@@ -495,9 +497,67 @@
         }
       },
       {
+        "id": "claude-opus-5-5",
+        "api": "anthropic-messages",
+        "compat": {
+          "supports_temperature": false,
+          "supports_top_p": false,
+          "thinking_mode": "adaptive",
+          "supports_effort": true
+        },
+        "thinking_levels": {
+          "off": null,
+          "minimal": "low",
+          "low": "low",
+          "medium": "medium",
+          "high": "high",
+          "xhigh": "xhigh",
+          "max": "max"
+        }
+      },
+      {
+        "id": "claude-sonnet-5-5",
+        "api": "anthropic-messages",
+        "compat": {
+          "supports_temperature": false,
+          "supports_top_p": false,
+          "thinking_mode": "adaptive",
+          "supports_effort": true,
+          "thinking_off_type": "between_tools"
+        },
+        "thinking_levels": {
+          "minimal": "low",
+          "low": "low",
+          "medium": "medium",
+          "high": "high",
+          "xhigh": "xhigh",
+          "max": "max"
+        }
+      },
+      {
+        "id": "claude-haiku-5-5",
+        "api": "anthropic-messages",
+        "compat": {
+          "supports_temperature": false,
+          "supports_top_p": false,
+          "thinking_mode": "adaptive",
+          "supports_effort": true
+        },
+        "thinking_levels": {
+          "minimal": "low",
+          "low": "low",
+          "medium": "medium",
+          "high": "high",
+          "xhigh": "xhigh",
+          "max": "max"
+        }
+      },
+      {
         "id": "claude-opus-5",
         "api": "anthropic-messages",
         "compat": {
+          "supports_temperature": false,
+          "supports_top_p": false,
           "thinking_mode": "adaptive",
           "supports_effort": true
         },
@@ -514,6 +574,8 @@
         "id": "claude-sonnet-5",
         "api": "anthropic-messages",
         "compat": {
+          "supports_temperature": false,
+          "supports_top_p": false,
           "thinking_mode": "adaptive",
           "supports_effort": true
         },
@@ -530,6 +592,8 @@
         "id": "claude-fable-5",
         "api": "anthropic-messages",
         "compat": {
+          "supports_temperature": false,
+          "supports_top_p": false,
           "thinking_mode": "adaptive",
           "supports_effort": true
         },
@@ -547,6 +611,8 @@
         "id": "claude-opus-4-8",
         "api": "anthropic-messages",
         "compat": {
+          "supports_temperature": false,
+          "supports_top_p": false,
           "thinking_mode": "adaptive",
           "supports_effort": true
         },
@@ -563,6 +629,8 @@
         "id": "claude-opus-4-7",
         "api": "anthropic-messages",
         "compat": {
+          "supports_temperature": false,
+          "supports_top_p": false,
           "thinking_mode": "adaptive",
           "supports_effort": true
         },
@@ -982,6 +1050,45 @@
             "add_special_tokens": true
           }
         }
+      },
+      {
+        "id": "tencent/WeMM-Embedding-2B",
+        "match": "*/WeMM-Embedding-2B",
+        "type": "Embedding",
+        "compat": {
+          "api": "openai-embeddings",
+          "image_format": "messages",
+          "text_as_messages": true,
+          "batch_messages": true,
+          "accepts_truncate_prompt_tokens": false,
+          "max_image_batch_size": 5
+        }
+      },
+      {
+        "id": "tencent/WeMM-Embedding-4B",
+        "match": "*/WeMM-Embedding-4B",
+        "type": "Embedding",
+        "compat": {
+          "api": "openai-embeddings",
+          "image_format": "messages",
+          "text_as_messages": true,
+          "batch_messages": true,
+          "accepts_truncate_prompt_tokens": false,
+          "max_image_batch_size": 5
+        }
+      },
+      {
+        "id": "tencent/WeMM-Embedding-9B",
+        "match": "*/WeMM-Embedding-9B",
+        "type": "Embedding",
+        "compat": {
+          "api": "openai-embeddings",
+          "image_format": "messages",
+          "text_as_messages": true,
+          "batch_messages": true,
+          "accepts_truncate_prompt_tokens": false,
+          "max_image_batch_size": 5
+        }
       }
     ],
     "hunyuan": [
@@ -1074,6 +1181,43 @@
         "thinking_levels": {
           "off": null
         }
+      },
+      {
+        "id": "MiniMax-M4",
+        "name": "MiniMax M4",
+        "reasoning": true,
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "context_window": 1000000,
+        "max_output_tokens": 262144,
+        "cost": {
+          "input": 0.8,
+          "output": 3.1,
+          "cache_read": 0.05
+        },
+        "thinking_levels": {
+          "off": null,
+          "minimal": null,
+          "low": "low",
+          "medium": "medium",
+          "high": "high",
+          "xhigh": "xhigh",
+          "max": "max"
+        },
+        "compat": {
+          "max_tokens_field": "max_tokens",
+          "supports_reasoning_effort": true
+        },
+        "alternate_compat": {
+          "anthropic-messages": {
+            "thinking_mode": "adaptive",
+            "supports_effort": true
+          }
+        },
+        "source": "https://platform.minimax.io/docs/api-reference/text-anthropic-api"
       }
     ],
     "modelscope": [
@@ -1506,6 +1650,41 @@
           "minimal": "low",
           "xhigh": "xhigh",
           "max": "xhigh"
+        }
+      },
+      {
+        "id": "anthropic/claude-opus-5.5",
+        "compat": {
+          "cache_control_format": "anthropic"
+        },
+        "thinking_levels": {
+          "off": null,
+          "minimal": "low",
+          "xhigh": "xhigh",
+          "max": "max"
+        }
+      },
+      {
+        "id": "anthropic/claude-sonnet-5.5",
+        "compat": {
+          "cache_control_format": "anthropic"
+        },
+        "thinking_levels": {
+          "off": null,
+          "minimal": "low",
+          "xhigh": "xhigh",
+          "max": "max"
+        }
+      },
+      {
+        "id": "anthropic/claude-haiku-5.5",
+        "compat": {
+          "cache_control_format": "anthropic"
+        },
+        "thinking_levels": {
+          "minimal": "low",
+          "xhigh": "xhigh",
+          "max": "max"
         }
       },
       {
@@ -2013,6 +2192,32 @@
         "type": "Embedding",
         "compat": {
           "dimensions_field": ""
+        }
+      }
+    ],
+    "runcrate": [
+      {
+        "id": "zai-org/GLM-5.3",
+        "thinking_levels": {
+          "off": null
+        }
+      },
+      {
+        "id": "zai-org/GLM-5.3-Flash",
+        "thinking_levels": {
+          "off": null
+        }
+      },
+      {
+        "id": "Qwen/Qwen3.8-Flash",
+        "thinking_levels": {
+          "off": null
+        }
+      },
+      {
+        "id": "openai/gpt-oss-120b",
+        "thinking_levels": {
+          "off": null
         }
       }
     ]

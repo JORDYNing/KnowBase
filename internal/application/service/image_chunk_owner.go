@@ -1,8 +1,8 @@
 package service
 
 import (
-	"github.com/Tencent/WeKnora/internal/searchutil"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/searchutil"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // A missing association is preferable to attaching evidence to an unrelated

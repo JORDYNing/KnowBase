@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,7 +36,7 @@ type tagTargetKnowledgeService struct {
 	tagIDs     map[string][]string
 }
 
-func (s *tagTargetKnowledgeService) GetKnowledgeBatchWithSharedAccess(
+func (s *tagTargetKnowledgeService) GetAuthorizedKnowledgeBatch(
 	_ context.Context,
 	_ uint64,
 	ids []string,

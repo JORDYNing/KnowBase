@@ -17,9 +17,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/open-dingtalk/dingtalk-stream-sdk-go/chatbot"
 
-	"github.com/Tencent/WeKnora/internal/im"
-	"github.com/Tencent/WeKnora/internal/logger"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // httpClient is a shared HTTP client with a reasonable timeout for DingTalk API calls.
@@ -120,6 +120,7 @@ type atUser struct {
 }
 
 func (a *Adapter) ParseCallback(c *gin.Context) (*im.IncomingMessage, error) {
+	im.LimitWebhookBody(c)
 	bodyBytes, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read body: %w", err)
@@ -224,7 +225,7 @@ func parseAudioContent(msgtype string, content json.RawMessage) (string, bool) {
 	return text, true
 }
 
-// parseFileContent maps a DingTalk msgtype + content object to WeKnora's file
+// parseFileContent maps a DingTalk msgtype + content object to Gamelib's file
 // message fields. Returns ok=false for non-file/picture message types so the
 // caller keeps its text handling. Picture messages have no fileName; the IM
 // service appends an extension after download.
@@ -314,8 +315,11 @@ func (a *Adapter) DownloadFile(ctx context.Context, msg *im.IncomingMessage) (io
 		return nil, "", fmt.Errorf("download file: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, err := im.ReadIMResponse(resp.Body)
 		resp.Body.Close()
+		if err != nil {
+			return nil, "", fmt.Errorf("read dingtalk download file response: %w", err)
+		}
 		return nil, "", fmt.Errorf("download file returned %d: %s", resp.StatusCode, string(body))
 	}
 	return resp.Body, msg.FileName, nil
@@ -555,7 +559,10 @@ func (a *Adapter) replyViaSessionWebhook(ctx context.Context, webhookURL, conten
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
+		respBody, err := im.ReadIMResponse(resp.Body)
+		if err != nil {
+			return fmt.Errorf("read dingtalk sessionWebhook response: %w", err)
+		}
 		return fmt.Errorf("dingtalk sessionWebhook returned %d: %s", resp.StatusCode, string(respBody))
 	}
 	return nil
@@ -606,7 +613,10 @@ func (a *Adapter) replyViaOpenAPI(ctx context.Context, incoming *im.IncomingMess
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
+		respBody, err := im.ReadIMResponse(resp.Body)
+		if err != nil {
+			return fmt.Errorf("read dingtalk OpenAPI response: %w", err)
+		}
 		return fmt.Errorf("dingtalk OpenAPI returned %d: %s", resp.StatusCode, string(respBody))
 	}
 	return nil
@@ -650,7 +660,10 @@ func (a *Adapter) getAccessToken(ctx context.Context) (string, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
+		respBody, err := im.ReadIMResponse(resp.Body)
+		if err != nil {
+			return "", fmt.Errorf("read dingtalk accessToken response: %w", err)
+		}
 		return "", fmt.Errorf("dingtalk accessToken returned %d: %s", resp.StatusCode, string(respBody))
 	}
 
@@ -658,7 +671,7 @@ func (a *Adapter) getAccessToken(ctx context.Context) (string, error) {
 		AccessToken string `json:"accessToken"`
 		ExpireIn    int64  `json:"expireIn"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := im.DecodeIMResponse(resp.Body, &result); err != nil {
 		return "", fmt.Errorf("decode token response: %w", err)
 	}
 	if result.AccessToken == "" {
@@ -698,7 +711,10 @@ func (a *Adapter) dingtalkAPI(ctx context.Context, method, path string, body int
 	}
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := im.ReadIMResponse(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read dingtalk API %s response: %w", path, err)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("dingtalk API %s returned %d: %s", path, resp.StatusCode, string(respBody))
 	}

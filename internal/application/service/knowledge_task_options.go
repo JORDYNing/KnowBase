@@ -3,8 +3,8 @@ package service
 import (
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/hibiken/asynq"
 )
 

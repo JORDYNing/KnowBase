@@ -7,20 +7,20 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/api/cohererank"
-	"github.com/Tencent/WeKnora/internal/models/api/dashscoperank"
-	"github.com/Tencent/WeKnora/internal/models/api/nimrerank"
-	"github.com/Tencent/WeKnora/internal/models/api/pineconerank"
-	"github.com/Tencent/WeKnora/internal/models/api/teirank"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/api/cohererank"
+	"github.com/JORDYNing/KnowBase/internal/models/api/dashscoperank"
+	"github.com/JORDYNing/KnowBase/internal/models/api/nimrerank"
+	"github.com/JORDYNing/KnowBase/internal/models/api/pineconerank"
+	"github.com/JORDYNing/KnowBase/internal/models/api/teirank"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
 
 	// modelruntime.Resolve answers from the vendor catalog, which is empty until
 	// the vendor packages have run their init. Without this import every row
 	// resolves to the generic vendor: LKEAP and Volcengine would lose their
 	// signed clients and Aliyun its native protocol.
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // Reranker defines the interface for document reranking
@@ -128,7 +128,7 @@ type RerankerConfig struct {
 
 // ConfigFromModel 根据 types.Model 构造 RerankerConfig。
 // 生产路径（从 DB 拉起）和测试连接路径（临时表单）共享这份映射。
-// appID / appSecret 是已解密的 WeKnoraCloud 凭证，调用方负责传入。
+// appID / appSecret 是已解密的 厂商凭证，调用方负责传入。
 func ConfigFromModel(m *types.Model, appID, appSecret string) *RerankerConfig {
 	if m == nil {
 		return nil

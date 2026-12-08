@@ -1,5 +1,5 @@
 import { onUnmounted, ref, type Ref } from 'vue'
-import RFB from '@novnc/novnc'
+import type RFB from '@novnc/novnc'
 import { post } from '@/utils/request'
 
 export type SandboxDesktopStatus =
@@ -187,7 +187,6 @@ export type SandboxDesktopSession = {
 export function useSandboxDesktop(
   sessionId: Ref<string>,
   agentId: Ref<string | undefined>,
-  agentSourceTenantId: Ref<string | number | null | undefined> = ref(undefined),
 ): SandboxDesktopSession {
   const status = ref<SandboxDesktopStatus>('starting')
 
@@ -240,10 +239,7 @@ export function useSandboxDesktop(
       query.set('provision', '1')
       const agent = agentId.value
       if (agent && agent !== 'builtin-quick-answer') query.set('agent_id', agent)
-      const sourceTenant = agentSourceTenantId.value
-      if (sourceTenant != null && String(sourceTenant).trim() !== '') {
-        query.set('agent_source_tenant_id', String(sourceTenant).trim())
-      }
+
     }
     return `${resolveWsBase()}/api/v1/sessions/${encodeURIComponent(sessionId.value)}` +
       `/sandbox/desktop?${query.toString()}`
@@ -259,6 +255,10 @@ export function useSandboxDesktop(
     status.value = 'starting'
     let socket: WebSocket | undefined
     try {
+      // noVNC probes WebCodecs with top-level await. Load it only for an
+      // explicit desktop connection so a stalled decoder cannot block chat.
+      const { default: RFB } = await import('@novnc/novnc')
+      if (disposed || !wanted || !target) return
       const ticket = await mintDesktopTicket(sid)
       if (disposed || !wanted || !target) return
 

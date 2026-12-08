@@ -8,11 +8,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/mcp"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/mcp"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // mcpServiceService implements MCPServiceService interface
@@ -37,6 +37,10 @@ func NewMCPServiceService(
 
 // CreateMCPService creates a new MCP service
 func (s *mcpServiceService) CreateMCPService(ctx context.Context, service *types.MCPService) error {
+	// Platform entries must never be provisioned through workspace creation.
+	if service == nil || service.TenantID == 0 || service.IsBuiltin || service.ID != "" || service.DeletedAt.Valid {
+		return errors.New("invalid workspace MCP service ownership or identity")
+	}
 	// Stdio transport is disabled for security reasons
 	if service.TransportType == types.MCPTransportStdio {
 		return fmt.Errorf("stdio transport is disabled for security reasons; please use SSE or HTTP Streamable transport instead")
@@ -81,7 +85,7 @@ func (s *mcpServiceService) GetMCPServiceByID(
 	}
 
 	if service == nil {
-		return nil, fmt.Errorf("MCP service not found")
+		return nil, types.ErrMCPServiceNotFound
 	}
 	return service, nil
 }
@@ -149,6 +153,15 @@ func (s *mcpServiceService) UpdateMCPService(
 		return fmt.Errorf("stdio transport is disabled for security reasons; please use SSE or HTTP Streamable transport instead")
 	}
 
+	// Decide from the stored row before merging any fields. This must apply
+	// to direct API callers as well as assistant-initiated changes.
+	moved := finalTransportType != existing.TransportType ||
+		(service.URL != nil && (existing.URL == nil || *service.URL != *existing.URL))
+	if moved && (existing.AuthConfig.IsOAuth() || service.AuthConfig.IsOAuth() ||
+		(existing.AuthConfig != nil && existing.AuthConfig.ClientSecret != "")) {
+		return types.ErrMCPOAuthEndpointMove
+	}
+
 	if updateFields["usage_instructions"] {
 		existing.UsageInstructions = service.UsageInstructions
 	}
@@ -156,20 +169,7 @@ func (s *mcpServiceService) UpdateMCPService(
 	// Store old enabled state BEFORE any updates
 	oldEnabled := existing.Enabled
 
-	// Snapshot pre-merge values of fields that drive configChanged. We need
-	// this because the in-place merge below reassigns pointer fields such as
-	// existing.URL = service.URL, after which any post-merge comparison
-	// between service.URL and existing.URL would trivially match.
-	//
-	// AuthConfig is intentionally NOT snapshotted/compared here — credential
-	// changes now flow through the dedicated /credentials subresource which
-	// handles its own CloseClient call. Main PUT does not accept secret
-	// fields (see handler comment on UpdateMCPService).
-	preURL := ""
-	preURLSet := existing.URL != nil
-	if preURLSet {
-		preURL = *existing.URL
-	}
+	// Snapshot connection settings before the in-place merge.
 	var preStdioCommand string
 	var preStdioArgs []string
 	preStdioSet := existing.StdioConfig != nil
@@ -177,7 +177,6 @@ func (s *mcpServiceService) UpdateMCPService(
 		preStdioCommand = existing.StdioConfig.Command
 		preStdioArgs = append([]string(nil), existing.StdioConfig.Args...)
 	}
-	preTransportType := existing.TransportType
 	preHeaders := map[string]string{}
 	if existing.AuthConfig != nil && existing.AuthConfig.CustomHeaders != nil {
 		maps.Copy(preHeaders, existing.AuthConfig.CustomHeaders)
@@ -185,9 +184,11 @@ func (s *mcpServiceService) UpdateMCPService(
 
 	preAuthType := types.MCPAuthNone
 	preAPIKeyHeader := ""
+	preClientID := ""
 	if existing.AuthConfig != nil {
 		preAuthType = existing.AuthConfig.AuthType
 		preAPIKeyHeader = existing.AuthConfig.APIKeyHeader
+		preClientID = existing.AuthConfig.ClientID
 	}
 
 	// CustomHeaders flows through main PUT (it's structural, not a secret) —
@@ -220,6 +221,11 @@ func (s *mcpServiceService) UpdateMCPService(
 		if service.AuthConfig.AuthServerMetadataURL != "" {
 			existing.AuthConfig.AuthServerMetadataURL = service.AuthConfig.AuthServerMetadataURL
 		}
+		// Empty means dynamic client registration, so only an explicitly
+		// sent client_id may clear it.
+		if updateFields["client_id"] {
+			existing.AuthConfig.ClientID = service.AuthConfig.ClientID
+		}
 	}
 
 	// Scalar zero values cannot distinguish omission from an explicit update,
@@ -251,6 +257,15 @@ func (s *mcpServiceService) UpdateMCPService(
 	if service.AdvancedConfig != nil {
 		existing.AdvancedConfig = service.AdvancedConfig
 	}
+	if moved {
+		// Empty rather than nil: the repository skips nil maps.
+		existing.Headers = types.MCPHeaders{}
+		if existing.AuthConfig != nil {
+			existing.AuthConfig.APIKey = ""
+			existing.AuthConfig.Token = ""
+			existing.AuthConfig.CustomHeaders = nil
+		}
+	}
 
 	// Update timestamp
 	if err := mcp.ValidateServiceOutboundURLs(existing); err != nil {
@@ -263,32 +278,14 @@ func (s *mcpServiceService) UpdateMCPService(
 		return fmt.Errorf("failed to update MCP service: %w", err)
 	}
 
-	// Check if critical configuration changed (URL / StdioConfig / transport
-	// type / custom headers). Comparisons MUST be against the pre-merge
-	// snapshots captured above — after the in-place merge, service.URL and
-	// existing.URL point to the same memory, making any post-merge compare
-	// vacuously equal.
-	//
-	// AuthConfig API key / token changes do NOT go through this path; they
-	// are handled by the /credentials subresource which triggers CloseClient
-	// inline.
-	configChanged := false
-	currURLSet := existing.URL != nil
-	switch {
-	case currURLSet != preURLSet:
-		configChanged = true
-	case currURLSet && *existing.URL != preURL:
-		configChanged = true
-	}
+	// Recycle connections on moves even if all credentials were already empty.
+	configChanged := moved
 	currStdioSet := existing.StdioConfig != nil
 	switch {
 	case currStdioSet != preStdioSet:
 		configChanged = true
 	case currStdioSet && (existing.StdioConfig.Command != preStdioCommand ||
 		!slices.Equal(existing.StdioConfig.Args, preStdioArgs)):
-		configChanged = true
-	}
-	if existing.TransportType != preTransportType {
 		configChanged = true
 	}
 	currHeaders := map[string]string{}
@@ -298,9 +295,12 @@ func (s *mcpServiceService) UpdateMCPService(
 	if !maps.Equal(currHeaders, preHeaders) {
 		configChanged = true
 	}
+	// Connections built with a pre-registered OAuth client hold its ID, so
+	// they are rebuilt when it changes.
 	if existing.AuthConfig != nil &&
 		(existing.AuthConfig.AuthType != preAuthType ||
-			existing.AuthConfig.APIKeyHeader != preAPIKeyHeader) {
+			existing.AuthConfig.APIKeyHeader != preAPIKeyHeader ||
+			existing.AuthConfig.ClientID != preClientID) {
 		configChanged = true
 	}
 	name := secutils.SanitizeForLog(existing.Name)
@@ -500,7 +500,7 @@ func (s *mcpServiceService) GetMCPServiceTools(
 //   - Always re-fetches existing AuthConfig before merge to avoid clobbering
 //     CustomHeaders or the unrelated credential field.
 func (s *mcpServiceService) UpdateMCPCredentials(
-	ctx context.Context, tenantID uint64, id string, apiKey *string, token *string,
+	ctx context.Context, tenantID uint64, id string, apiKey, token, clientSecret *string,
 ) (*types.MCPService, error) {
 	existing, err := s.mcpServiceRepo.GetByID(ctx, tenantID, id)
 	if err != nil {
@@ -523,6 +523,10 @@ func (s *mcpServiceService) UpdateMCPCredentials(
 	}
 	if token != nil && *token != "" && *token != existing.AuthConfig.Token {
 		existing.AuthConfig.Token = *token
+		changed = true
+	}
+	if clientSecret != nil && *clientSecret != "" && *clientSecret != existing.AuthConfig.ClientSecret {
+		existing.AuthConfig.ClientSecret = *clientSecret
 		changed = true
 	}
 	if !changed {
@@ -572,6 +576,11 @@ func (s *mcpServiceService) ClearMCPCredential(
 	case "token":
 		if existing.AuthConfig.Token != "" {
 			existing.AuthConfig.Token = ""
+			changed = true
+		}
+	case "client_secret":
+		if existing.AuthConfig.ClientSecret != "" {
+			existing.AuthConfig.ClientSecret = ""
 			changed = true
 		}
 	default:

@@ -10,7 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Tencent/WeKnora/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/im"
 )
 
 var _ im.Adapter = (*Adapter)(nil)
@@ -36,6 +36,7 @@ func (a *Adapter) VerifyCallback(c *gin.Context) error {
 }
 
 func (a *Adapter) ParseCallback(c *gin.Context) (*im.IncomingMessage, error) {
+	im.LimitWebhookBody(c)
 	bodyBytes, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read body: %w", err)

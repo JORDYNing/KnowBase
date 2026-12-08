@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -51,6 +51,16 @@ func TestAttachSessionAffinityHeaders(t *testing.T) {
 	AttachSessionAffinityHeaders(req, "sess-1")
 	assert.Equal(t, "sess-1", req.Header.Get("session_id"))
 	assert.Equal(t, "sess-1", req.Header.Get("x-session-affinity"))
+}
+
+func TestSessionAffinityPrefersBusinessSessionOverCacheKey(t *testing.T) {
+	ctx := types.WithSessionID(context.Background(), "business-session")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://example.com", nil)
+	require.NoError(t, err)
+	AttachSessionAffinityHeaders(req, "shared-cache-prefix")
+	for _, header := range []string{"session_id", "x-session-affinity", "x-client-request-id"} {
+		assert.Equal(t, "business-session", req.Header.Get(header))
+	}
 }
 
 // parseUsage decodes a response envelope the way the Chat Completions client

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/models/rerank"
-	"github.com/Tencent/WeKnora/internal/reranking"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/models/rerank"
+	"github.com/JORDYNing/KnowBase/internal/reranking"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // stubReranker returns canned scores (or an error) without any network call.

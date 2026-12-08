@@ -1,6 +1,6 @@
 # API 参考：模型与初始化
 
-管理模型、测试连接、初始化知识库，并发起评估任务。WeKnoraCloud 接口用于相关云服务接入。
+管理模型、测试连接、初始化知识库，并发起评估任务。
 
 系统信息与系统管理（`/system`、`/system/admin`）接口见[系统与平台管理](./02-api-system.md)。
 
@@ -57,11 +57,11 @@ curl "$BASE/api/v1/models/catalog/resolve?provider=deepseek&model=deepseek-v4-pr
 
 `parameters` 会按模型目录校验（未知协议、错误的 compat 键、非法思考等级返回 400），`base_url` 经过 SSRF 校验。
 
-自部署的 `generic` / `Qwen3-VL-Embedding` 默认通过二维 `messages` 批量提交独立输入（已验证 vLLM 0.29.0）；单条输入保留一维会话格式。文本沿用 `BATCH_EMBED_SIZE` 分批，图片批量调用的默认上限为 5 张，这是客户端的保守分批设置，可通过 `parameters.spec.compat.max_image_batch_size` 调整。上传解析仍按单张图片调度任务，不会跨任务合并图片。旧版服务若不支持二维 `messages`，可设置 `parameters.spec.compat.batch_messages=false` 恢复逐条请求；其他模型仅在显式启用该能力时使用会话批处理。
+自部署的 `generic` / `Qwen3-VL-Embedding` 默认通过二维 `messages` 批量提交独立输入（已验证 vLLM 0.29.0）；单条输入保留一维会话格式。文本沿用 `BATCH_EMBED_SIZE` 分批，图片批量调用的默认上限为 5 张，这是客户端的保守分批设置，可通过 `parameters.spec.compat.max_image_batch_size` 调整。上传解析仍按单张图片调度任务，不会跨任务合并图片。旧版服务若不支持二维 `messages`，可设置 `parameters.spec.compat.batch_messages=false` 恢复逐条请求；WeMM-Embedding 预设也默认启用会话批处理；其他没有该预设的模型需显式启用。
 
-批处理保持各输入的会话内容和向量索引映射，但不保证服务端跨批大小计算逐位相同。要求严格可复现时，应验证部署端的数值行为；vLLM 的 [Batch Invariance](https://docs.vllm.ai/en/v0.29.0/features/batch_invariance/) 模式需要在服务端启用，并针对实际模型验证。可设置 `WEKNORA_EMBEDDING_TEST_URL` 和 `WEKNORA_EMBEDDING_TEST_FIXTURE` 后运行 `go test ./internal/models/embedding -run '^TestLiveQwenMessagesBatchParity$' -v -count=1`：fixture 为 `{"texts":[...],"image_paths":[...]}`，文本和图片均至少两个；私有/IP 端点需配置 `SSRF_WHITELIST`，鉴权可使用 `WEKNORA_EMBEDDING_TEST_API_KEY`。该测试比较逐条、分批、倒序和重复逐条请求，记录最大绝对误差与最低余弦相似度，超过严格阈值会失败，不写入知识库。
+批处理保持各输入的会话内容和向量索引映射，但不保证服务端跨批大小计算逐位相同。要求严格可复现时，应验证部署端的数值行为；vLLM 的 [Batch Invariance](https://docs.vllm.ai/en/v0.29.0/features/batch_invariance/) 模式需要在服务端启用，并针对实际模型验证。可设置 `GAMELIB_EMBEDDING_TEST_URL` 和 `GAMELIB_EMBEDDING_TEST_FIXTURE` 后运行 `go test ./internal/models/embedding -run '^TestLiveQwenMessagesBatchParity$' -v -count=1`：fixture 为 `{"texts":[...],"image_paths":[...]}`，文本和图片均至少两个；私有/IP 端点需配置 `SSRF_WHITELIST`，鉴权可使用 `GAMELIB_EMBEDDING_TEST_API_KEY`。该测试比较逐条、分批、倒序和重复逐条请求，记录最大绝对误差与最低余弦相似度，超过严格阈值会失败，不写入知识库。
 
-响应：201 `{"success":true,"data":{ModelResponse}}`（`id,name,type,source,parameters,is_default,is_builtin,status,credentials,capabilities,...`；响应不含密钥）
+响应：201 `{"success":true,"data":{ModelResponse}}`（`id,name,type,source,parameters,is_default,is_builtin,status,available,unavailable_reason,credentials,capabilities,...`；响应不含密钥）
 
 ```bash
 curl -X POST $BASE/api/v1/models -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -73,6 +73,8 @@ curl -X POST $BASE/api/v1/models -H "Authorization: Bearer $TOKEN" -H 'Content-T
 用途：模型列表。权限：Viewer+。
 
 响应：200 `{"success":true,"data":[ModelResponse]}`
+
+列表和详情均返回 `available`（boolean）与可选的 `unavailable_reason`（string）。这是本地配置可用性判断，不探测厂商网络；显式指定的未知厂商为不可用，保留记录与绑定，运行时拒绝调用。空厂商仍按地址推断，显式 `generic` 保持支持。已有不可用厂商记录可保持原厂商编辑，重新配置为受支持厂商后再恢复调用。
 
 ```bash
 curl $BASE/api/v1/models -H "Authorization: Bearer $TOKEN"
@@ -120,6 +122,8 @@ curl -X POST $BASE/api/v1/models/m-1/debug -H "Authorization: Bearer $TOKEN" -F 
 ### PUT /api/v1/models/:id
 
 用途：更新模型（内置模型由服务层限定 SystemAdmin）。权限：Admin+ 或 SystemAdmin（`AdminOrSystemAdmin`）。请求体：`name`、`display_name`（指针）、`description`、`parameters`（保留已存密钥）、`source`、`type`（均可选）。
+
+`source` 和 `type` 省略、设为 `null` 或空字符串时保留原值；提供非空值时更新对应字段。
 
 响应：200 `{"success":true,"data":{ModelResponse}}`
 
@@ -188,31 +192,6 @@ curl -X PUT $BASE/api/v1/models/m-1/credentials -H "Authorization: Bearer $TOKEN
 curl -X DELETE $BASE/api/v1/models/m-1/credentials/api_key -H "Authorization: Bearer $TOKEN"
 ```
 
-## WeKnoraCloud
-
-Handler: `internal/handler/weknoracloud.go`。API key：`manage_models`/full。
-
-### POST /api/v1/weknoracloud/credentials
-
-用途：保存 WeKnoraCloud SaaS 凭证。权限：Admin+。请求体：`{"app_id":"...","app_secret":"..."}`（均 `binding:"required"`）。
-
-响应：200 `{"success":true,"message":"凭证保存成功"}`
-
-```bash
-curl -X POST $BASE/api/v1/weknoracloud/credentials -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' -d '{"app_id":"app","app_secret":"secret"}'
-```
-
-### GET /api/v1/models/weknoracloud/status
-
-用途：WeKnoraCloud 就绪状态探测。权限：Viewer+。
-
-响应：200 服务状态对象。
-
-```bash
-curl $BASE/api/v1/models/weknoracloud/status -H "Authorization: Bearer $TOKEN"
-```
-
 ## 初始化（/api/v1/initialization）
 
 Handler: `internal/handler/initialization.go`。KB 配置类：API key `manage_kbs`（写）/`retrieve`（读）；模型检测类：`manage_models`（均可 full-access）。
@@ -221,7 +200,7 @@ Handler: `internal/handler/initialization.go`。KB 配置类：API key `manage_k
 
 用途：读取 KB 当前模型/解析配置。权限：Viewer+，KB read。
 
-模型 `baseUrl` 仅对 KB 所属空间的 Admin+（或 full-access / `manage_tenant_settings` API key）返回。通过组织分享访问的空间只能看到凭证是否已配置（`credentials.*`），看不到来源空间的模型地址和存储桶信息。
+模型 `baseUrl` 仅对 KB 所属空间的 Admin+（或 full-access / `manage_tenant_settings` API key）返回。非管理者只看到凭证是否已配置（`credentials.*`），资源列表不能授予其他空间的配置访问权。
 
 响应：200 `{"success":true,"data":{"hasFiles",llm,embedding,rerank,multimodal,documentSplitting,nodeExtract,questionGeneration}}`
 
@@ -233,7 +212,7 @@ curl $BASE/api/v1/initialization/config/kb-1 -H "Authorization: Bearer $TOKEN"
 
 用途：初始化 KB 的模型与解析配置（首次配置向导）。权限：KB 创建者 OR Admin+，KB write。
 
-只有 KB 所属空间可以调用；通过组织分享获得编辑权限的空间会被拒绝（403）。KB 已绑定模型时，该接口会原地更新这些模型的配置，这一步需要与 `PUT /models/:id` 相同的权限（Admin+，或拥有 `manage_models` 能力的 API key），否则 403。
+只允许当前空间的已授权 KB；外空间资源直接拒绝。KB 已绑定模型时，该接口会原地更新这些模型的配置，这一步需要与 `PUT /models/:id` 相同的权限（Admin+，或拥有 `manage_models` 能力的 API key），否则 403。
 
 主要字段（`InitializationRequest`）：
 
@@ -262,7 +241,7 @@ curl -X POST $BASE/api/v1/initialization/initialize/kb-1 -H "Authorization: Bear
 
 用途：更新 KB 模型/分块配置（`KBModelConfigRequest`：`llmModelId` 必填，`embeddingModelId`、`vlm_config`、`asr_config`、`documentSplitting.*`、`multimodal.enabled`、`storageProvider`、`storageBackendId`、`nodeExtract.*`、`questionGeneration.*` 可选）。权限：KB 创建者 OR Admin+，KB write。
 
-通过组织分享访问时，需要有效分享权限为 admin；editor 只能编辑内容，不能改设置（403）。存储绑定（`storageBackendId` / `storageProvider`）只有 KB 所属空间可以修改，其他空间提交与当前不同的值会返回 403。
+配置修改需要当前空间的 KB 写权限与相应管理权限。存储绑定（`storageBackendId` / `storageProvider`）须属于当前空间，外空间资源不能用于修改配置。
 
 响应：200 `{"success":true,"message":"配置更新成功"}`
 
@@ -437,4 +416,4 @@ curl "$BASE/api/v1/evaluation?task_id=task-1" -H "Authorization: Bearer $TOKEN"
 
 ## 实现参考
 
-路由注册：`internal/router/router.go` 调用 `RegisterModelRoutes`、`RegisterInitializationRoutes`、`RegisterEvaluationRoutes`、`RegisterWeKnoraCloudRoutes`（定义在 `internal/router/routes_infra.go`）。Handler：`internal/handler/model.go`、`internal/handler/model_catalog.go`、`internal/handler/model_credentials.go`、`internal/handler/initialization.go`、`internal/handler/evaluation.go`、`internal/handler/weknoracloud.go`。
+路由注册：`internal/router/router.go` 调用 `RegisterModelRoutes`、`RegisterInitializationRoutes`、`RegisterEvaluationRoutes`（定义在 `internal/router/routes_infra.go`）。Handler：`internal/handler/model.go`、`internal/handler/model_catalog.go`、`internal/handler/model_credentials.go`、`internal/handler/initialization.go`、`internal/handler/evaluation.go`。

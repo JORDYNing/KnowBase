@@ -210,14 +210,14 @@
 
       <section v-if="currentStepKey === 'connection' && !isRemoteBackend" class="setting-drawer__section">
         <h4 class="setting-drawer__section-title">{{ $t('settings.sandbox.sectionRuntimeEnvironment') }}</h4>
-        <div class="weknora-template-card is-active">
+        <div class="gamelib-template-card is-active">
           <SandboxBackendBadge type="docker" />
-          <div class="weknora-template-card__content">
-            <div class="weknora-template-card__title-row">
-              <span class="weknora-template-card__title">{{ $t('settings.sandbox.weknoraDockerImage') }}</span>
+          <div class="gamelib-template-card__content">
+            <div class="gamelib-template-card__title-row">
+              <span class="gamelib-template-card__title">{{ $t('settings.sandbox.gamelibDockerImage') }}</span>
               <t-tag theme="primary" variant="light" size="small">{{ $t('settings.sandbox.recommendedTag') }}</t-tag>
             </div>
-            <p>{{ $t('settings.sandbox.weknoraDockerImageHint') }}</p>
+            <p>{{ $t('settings.sandbox.gamelibDockerImageHint') }}</p>
           </div>
         </div>
         <t-form-item :label="requiredLabel('dockerImage')" :status="fieldStatus('image')"
@@ -236,7 +236,7 @@
         </t-form-item>
         <t-form-item :label="$t('settings.sandbox.dockerTlsCertPath')"
           :help="$t('settings.sandbox.dockerTlsCertPathHelp')">
-          <t-input v-model="docker.tls_cert_path" placeholder="/etc/weknora/docker-certs"
+          <t-input v-model="docker.tls_cert_path" placeholder="/etc/gamelib/docker-certs"
             :disabled="retargetFrozen" @input="onFieldInput('tls_cert_path')" />
         </t-form-item>
         <t-alert theme="warning" class="compact-alert" :message="$t('settings.sandbox.dockerHostRisk')" />
@@ -273,7 +273,7 @@
           <div v-if="canCreateStandard" class="template-row template-row--offer">
             <div class="template-row__main">
               <div class="template-row__head">
-                <span class="template-row__title">{{ $t('settings.sandbox.weknoraStandardTemplate') }}</span>
+                <span class="template-row__title">{{ $t('settings.sandbox.gamelibStandardTemplate') }}</span>
                 <t-tag theme="primary" variant="outline" size="small">
                   {{ $t('settings.sandbox.recommendedTag') }}
                 </t-tag>
@@ -289,7 +289,7 @@
           <div v-if="canCreateDesktop" class="template-row template-row--offer">
             <div class="template-row__main">
               <div class="template-row__head">
-                <span class="template-row__title">{{ $t('settings.sandbox.weknoraDesktopTemplate') }}</span>
+                <span class="template-row__title">{{ $t('settings.sandbox.gamelibDesktopTemplate') }}</span>
                 <t-tag theme="warning" variant="outline" size="small">
                   {{ $t('settings.sandbox.desktopTemplateTag') }}
                 </t-tag>
@@ -404,7 +404,7 @@
             </template>
             <!--
               Docker has no provider-side timeout at all: an abandoned container
-              keeps its memory and CPU share on the daemon host until WeKnora
+              keeps its memory and CPU share on the daemon host until Gamelib
               reclaims it, so the idle TTL and the resource caps are the only
               things bounding what one workspace can hold.
             -->
@@ -712,13 +712,33 @@
         <div v-else class="env-empty">{{ $t('settings.sandbox.noEnvVars') }}</div>
       </section>
 
-      <section v-if="currentStepKey === 'runtime'" class="setting-drawer__section">
+      <section v-if="currentStepKey === 'runtime' && allocationMode === 'session'" class="setting-drawer__section">
         <h4 class="setting-drawer__section-title">{{ $t('settings.sandbox.skillRollout') }}</h4>
         <p class="section-help section-help--under-title">{{ $t('settings.sandbox.skillRolloutHint') }}</p>
         <t-radio-group v-model="skillRollout" class="skill-rollout-group">
           <t-radio value="next_turn">{{ $t('settings.sandbox.skillRolloutNextTurn') }}</t-radio>
           <t-radio value="new_session">{{ $t('settings.sandbox.skillRolloutNewSession') }}</t-radio>
         </t-radio-group>
+      </section>
+
+      <section v-if="currentStepKey === 'runtime'" class="setting-drawer__section">
+        <h4 class="setting-drawer__section-title">{{ $t('settings.sandbox.allocationMode') }}</h4>
+        <p class="section-help section-help--under-title">{{ $t('settings.sandbox.allocationModeHint') }}</p>
+        <t-radio-group v-model="allocationMode" class="allocation-mode-group">
+          <t-radio value="session">{{ $t('settings.sandbox.allocationModeSession') }}</t-radio>
+          <t-radio value="user" :disabled="!userAllocationSupported && allocationMode !== 'user'">
+            {{ $t('settings.sandbox.allocationModeUser') }}
+          </t-radio>
+        </t-radio-group>
+        <p v-if="!userAllocationSupported" class="section-help">{{ $t('settings.sandbox.allocationModeUnavailable') }}</p>
+        <template v-if="allocationMode === 'user'">
+          <div ref="userAllocationPanelRef">
+          <t-form-item :label="$t('settings.sandbox.userSandboxRetentionDays')">
+            <t-input-number v-model="userSandboxRetentionDays" :min="1" :max="90" :step="1" />
+          </t-form-item>
+          <p class="section-help">{{ $t('settings.sandbox.userSandboxRetentionHint') }}</p>
+          </div>
+        </template>
       </section>
     </t-form>
 
@@ -796,6 +816,11 @@ const deploymentCapabilities = useDeploymentCapabilitiesStore()
 const dockerBackendEnabled = computed(() =>
   deploymentCapabilities.isSupported('settings.sandbox.docker'),
 )
+// isSupported reads isDeploymentCapabilitySupported with the loaded map.
+// User allocation fails closed until the deployment reports it as supported.
+const userAllocationSupported = computed(() =>
+  deploymentCapabilities.isSupported('settings.sandbox.user_allocation'),
+)
 
 // The backend echoes stored secrets as this placeholder. It never leaves the
 // form as visible text: inputs stay empty and say "configured", and the
@@ -806,7 +831,7 @@ const isMaskedSecret = (value?: string) => value === secretPlaceholder
 // Mirrors DefaultDockerImage on the server, including why it tracks main
 // instead of latest: the latest tag still carries an image whose /workspace
 // the sandbox account cannot write.
-const defaultDockerImage = 'wechatopenai/weknora-sandbox:main'
+const defaultDockerImage = 'knowbase/sandbox:main'
 
 const e2bApiKeysUrl = 'https://e2b.dev/dashboard?tab=keys'
 
@@ -842,6 +867,20 @@ const docker = reactive<SandboxDockerConfig>({})
 const storedSecrets = reactive({ cube: false, e2b: false })
 const envRows = ref<{ key: string; value: string; stored?: boolean }[]>([])
 const skillRollout = ref<'next_turn' | 'new_session'>('next_turn')
+const allocationMode = ref<'session' | 'user'>('session')
+const userAllocationPanelRef = ref<HTMLElement | null>(null)
+
+// The retention field is rendered below the fold. Selecting shared mode
+// grows the form; without a scroll the admin can save and never see it.
+watch(allocationMode, (mode, previous) => {
+  if (mode !== 'user' || previous === 'user') return
+  void nextTick(() => {
+    requestAnimationFrame(() => {
+      userAllocationPanelRef.value?.scrollIntoView({ behavior: 'smooth', block: 'end', inline: 'nearest' })
+    })
+  })
+})
+const userSandboxRetentionDays = ref<number>(7)
 // Both defaults are the zero value on the server too: egress allowed, inbound
 // requiring the per-sandbox credential. Inbound is not editable in this form.
 const denyEgressByDefault = ref(false)
@@ -1163,6 +1202,10 @@ function reset() {
     isMaskedSecret(value) ? { key, value: '', stored: true } : { key, value }
   ))
   skillRollout.value = cfg.skill_rollout === 'new_session' ? 'new_session' : 'next_turn'
+  allocationMode.value = cfg.allocation_mode === 'user' ? 'user' : 'session'
+  // Stored 0 means "use the default". The merge treats 0 as omitted, so the
+  // editor shows and sends 7 when the admin wants that default.
+  userSandboxRetentionDays.value = cfg.user_sandbox_empty_retention_days || 7
   const net = cfg.network || {}
   denyEgressByDefault.value = net.deny_egress_by_default === true
   allowOutRows.value = [...(net.allow_out || [])]
@@ -1286,7 +1329,7 @@ function canRebuildTemplate(item: SandboxTemplate): boolean {
 }
 
 function templateDisplayName(item: SandboxTemplate): string {
-  if (item.standard) return t('settings.sandbox.weknoraStandardTemplate')
+  if (item.standard) return t('settings.sandbox.gamelibStandardTemplate')
   const name = item.name?.trim() || ''
   const id = item.id?.trim() || ''
   if (!name || name === id) return t('settings.sandbox.templateUnnamed')
@@ -1538,6 +1581,9 @@ function collectPayload(): SandboxConfig {
     desktop_enabled: collectedDesktopEnabled(),
     env_vars: envVars,
     skill_rollout: skillRollout.value,
+    allocation_mode: allocationMode.value,
+    user_sandbox_empty_retention_days:
+      allocationMode.value === 'user' ? (userSandboxRetentionDays.value || 7) : undefined,
     network: collectNetworkPolicy(),
   }
   // Send only the selected backend's block so an unused one cannot fail
@@ -1999,7 +2045,7 @@ onUnmounted(stopTemplatePolling)
   }
 }
 
-.weknora-template-card {
+.gamelib-template-card {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -2014,7 +2060,7 @@ onUnmounted(stopTemplatePolling)
   }
 }
 
-.weknora-template-card__content {
+.gamelib-template-card__content {
   flex: 1;
   min-width: 0;
 
@@ -2026,13 +2072,13 @@ onUnmounted(stopTemplatePolling)
   }
 }
 
-.weknora-template-card__title-row {
+.gamelib-template-card__title-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.weknora-template-card__title {
+.gamelib-template-card__title {
   font-size: var(--app-text-md);
   font-weight: 600;
 }
@@ -2412,7 +2458,8 @@ onUnmounted(stopTemplatePolling)
   text-align: center;
 }
 
-.skill-rollout-group {
+.skill-rollout-group,
+.allocation-mode-group {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -2535,7 +2582,7 @@ onUnmounted(stopTemplatePolling)
 
 @media (max-width: 720px) {
   .form-grid--two,
-  .weknora-template-card {
+  .gamelib-template-card {
     align-items: flex-start;
     flex-wrap: wrap;
   }

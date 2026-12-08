@@ -1,6 +1,6 @@
-// Package yuque implements the Yuque (语雀) data source connector for WeKnora.
+// Package yuque implements the Yuque (语雀) data source connector for Gamelib.
 //
-// It syncs documents from personal and group knowledge bases (books/repos) into WeKnora
+// It syncs documents from personal and group knowledge bases (books/repos) into Gamelib
 // knowledge bases, preserving Markdown formatting.
 //
 // Yuque API docs:
@@ -25,9 +25,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/datasource"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/datasource"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // DefaultBaseURL is the Yuque public cloud API base URL.
@@ -338,7 +338,7 @@ func buildTOCPaths(nodes []v2TOCNode) (map[int64][]string, map[int64]bool) {
 		var reverse []string
 		visited := map[string]bool{n.UUID: true}
 		cur := n
-		for len(reverse) < maxTOCDepth {
+		for range maxTOCDepth {
 			parent, ok := byUUID[cur.ParentUUID]
 			if !ok || parent.UUID == "" || visited[parent.UUID] {
 				break // reached the root, hit a dangling parent, or a cycle

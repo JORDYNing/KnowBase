@@ -4,10 +4,23 @@ import (
 	stderrors "errors"
 	"net/http"
 
-	"github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 	"github.com/gin-gonic/gin"
 )
+
+// Use the validated request override, which has already been cleared when the
+// conversation executes in another workspace. An empty result keeps the
+// title service's existing default-model fallback.
+func (rc *qaRequestContext) titleModelID() string {
+	if rc.summaryModelID != "" {
+		return rc.summaryModelID
+	}
+	if rc.customAgent != nil {
+		return rc.customAgent.Config.ModelID
+	}
+	return ""
+}
 
 // GenerateTitle godoc
 // @Summary      生成会话标题
@@ -21,7 +34,7 @@ import (
 // @Failure      400         {object}  errors.AppError         "请求参数错误"
 // @Security     Bearer
 // @Security     ApiKeyAuth
-// @Router       /sessions/{session_id}/title [post]
+// @Router       /sessions/{session_id}/generate_title [post]
 func (h *Handler) GenerateTitle(c *gin.Context) {
 	ctx := c.Request.Context()
 

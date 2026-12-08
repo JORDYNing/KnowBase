@@ -1,14 +1,15 @@
 import type { SpotlightGuideStep } from '@/types/spotlightGuide'
 
-export const GLOBAL_USER_GUIDE_KEY = 'weknora:new-user-guide-done:v1'
-export const OPEN_NEW_USER_GUIDE_EVENT = 'weknora:open-new-user-guide'
+export const GLOBAL_USER_GUIDE_KEY = 'gamelib:new-user-guide-done:v1'
+export const ASSISTANT_ENTRY_GUIDE_KEY = 'gamelib:assistant-entry-guide-done:v0.9.0'
+export const OPEN_NEW_USER_GUIDE_EVENT = 'gamelib:open-new-user-guide'
 
 export function openNewUserGuide() {
   window.dispatchEvent(new CustomEvent(OPEN_NEW_USER_GUIDE_EVENT))
 }
 
-export const KB_EDITOR_FOCUS_SECTION_EVENT = 'weknora:kb-editor-focus-section'
-export const AGENT_EDITOR_FOCUS_SECTION_EVENT = 'weknora:agent-editor-focus-section'
+export const KB_EDITOR_FOCUS_SECTION_EVENT = 'gamelib:kb-editor-focus-section'
+export const AGENT_EDITOR_FOCUS_SECTION_EVENT = 'gamelib:agent-editor-focus-section'
 
 export type ContextualGuideTourId =
   | 'kbList'
@@ -45,7 +46,7 @@ export interface ContextualGuideTourConfig {
 
 export const CONTEXTUAL_GUIDE_TOURS: Record<ContextualGuideTourId, ContextualGuideTourConfig> = {
   kbList: {
-    storageKey: 'weknora:contextual-guide-kb-list:v2',
+    storageKey: 'gamelib:contextual-guide-kb-list:v2',
     stepI18nPrefix: 'contextualGuide.kbList.steps',
     openDelayMs: 500,
     steps: [
@@ -60,20 +61,20 @@ export const CONTEXTUAL_GUIDE_TOURS: Record<ContextualGuideTourId, ContextualGui
   },
   // 步骤由 KbCreateContextualGuide.vue 按文档库/FAQ 动态组装
   kbCreate: {
-    storageKey: 'weknora:contextual-guide-kb-create:v3',
+    storageKey: 'gamelib:contextual-guide-kb-create:v3',
     stepI18nPrefix: 'contextualGuide.kbCreate.steps',
     openDelayMs: 450,
     alsoCompleteTours: ['kbList'],
     steps: [],
   },
   tenantModels: {
-    storageKey: 'weknora:contextual-guide-tenant-models:v1',
+    storageKey: 'gamelib:contextual-guide-tenant-models:v1',
     stepI18nPrefix: 'contextualGuide.tenantModels.steps',
     openDelayMs: 500,
     steps: [],
   },
   kbDetail: {
-    storageKey: 'weknora:contextual-guide-kb-detail:v1',
+    storageKey: 'gamelib:contextual-guide-kb-detail:v1',
     stepI18nPrefix: 'contextualGuide.kbDetail.steps',
     openDelayMs: 600,
     steps: [
@@ -89,7 +90,7 @@ export const CONTEXTUAL_GUIDE_TOURS: Record<ContextualGuideTourId, ContextualGui
     ],
   },
   chat: {
-    storageKey: 'weknora:contextual-guide-chat:v1',
+    storageKey: 'gamelib:contextual-guide-chat:v1',
     stepI18nPrefix: 'contextualGuide.chat.steps',
     openDelayMs: 800,
     steps: [
@@ -113,7 +114,7 @@ export const CONTEXTUAL_GUIDE_TOURS: Record<ContextualGuideTourId, ContextualGui
     ],
   },
   agentList: {
-    storageKey: 'weknora:contextual-guide-agent-list:v1',
+    storageKey: 'gamelib:contextual-guide-agent-list:v1',
     stepI18nPrefix: 'contextualGuide.agentList.steps',
     openDelayMs: 500,
     steps: [
@@ -126,7 +127,7 @@ export const CONTEXTUAL_GUIDE_TOURS: Record<ContextualGuideTourId, ContextualGui
     ],
   },
   agentCreate: {
-    storageKey: 'weknora:contextual-guide-agent-create:v1',
+    storageKey: 'gamelib:contextual-guide-agent-create:v1',
     stepI18nPrefix: 'contextualGuide.agentCreate.steps',
     openDelayMs: 450,
     alsoCompleteTours: ['agentList'],
@@ -147,5 +148,8 @@ export function markContextualGuideDone(tourId: ContextualGuideTourId) {
 }
 
 export function isGlobalUserGuideDone(): boolean {
+  // Page-specific tours wait until both the original tour and the new entry
+  // introduction finish, so upgrading users never get two spotlight overlays.
   return localStorage.getItem(GLOBAL_USER_GUIDE_KEY) === '1'
+    && localStorage.getItem(ASSISTANT_ENTRY_GUIDE_KEY) === '1'
 }

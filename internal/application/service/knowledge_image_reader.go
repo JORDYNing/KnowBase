@@ -9,10 +9,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // maxRerankImageBytes caps one image read for reranking, so a mislabelled
@@ -146,7 +146,7 @@ func (s *knowledgeBaseService) ReadChunkImage(ctx context.Context, result *types
 		return nil, fmt.Errorf("chunk %s carries no image URL", result.ID)
 	}
 	if !isStoredImageURL(imageURL) {
-		data, err := secutils.DownloadBytes(imageURL)
+		data, err := secutils.DownloadBytes(ctx, imageURL)
 		if err != nil {
 			return nil, fmt.Errorf("download %s: %w", imageURL, err)
 		}

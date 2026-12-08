@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // Bundle limits bound decompression. They mirror the install-time limits: the
@@ -54,7 +54,7 @@ const (
 // neither - the files are already in the image.
 type TenantSkillSource struct {
 	// root is the absolute directory that holds installed skill dirs
-	// (image root on remote sandboxes, ~/.weknora/skills on Lite).
+	// (image root on remote sandboxes, ~/.gamelib/skills on Lite).
 	root string
 
 	byName map[string]*types.TenantSkillEntity
@@ -90,7 +90,7 @@ func NewTenantSkillSource(
 }
 
 // NewTenantSkillSourceAt serves skills installed under root: the image root
-// on remote sandboxes, ~/.weknora/skills on Lite.
+// on remote sandboxes, ~/.gamelib/skills on Lite.
 func NewTenantSkillSourceAt(
 	root string, rows []*types.TenantSkillEntity, loadBundle func(row *types.TenantSkillEntity) ([]byte, error),
 ) *TenantSkillSource {
@@ -183,6 +183,9 @@ func (s *TenantSkillSource) LoadSkillFile(name, relativePath string) (*SkillFile
 	if err != nil {
 		return nil, err
 	}
+	if row.Builtin {
+		return nil, fmt.Errorf("file not found in skill %s: %s", name, relativePath)
+	}
 	clean, err := safeSkillRelPath(relativePath)
 	if err != nil {
 		return nil, err
@@ -223,6 +226,9 @@ func (s *TenantSkillSource) ListSkillFiles(name string) ([]string, error) {
 	row, err := s.row(name)
 	if err != nil {
 		return nil, err
+	}
+	if row.Builtin {
+		return []string{SkillFileName}, nil
 	}
 	archive, err := s.bundleArchive(row)
 	if err != nil {

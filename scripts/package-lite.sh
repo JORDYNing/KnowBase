@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #
-# 本地构建 + 打包 WeKnora Lite 发行包
+# 本地构建 + 打包 Gamelib Lite 发行包
 #
 # 用法:
 #   ./scripts/package-lite.sh              # 自动检测版本
@@ -25,10 +25,10 @@ fi
 
 GOOS=$(go env GOOS)
 GOARCH=$(go env GOARCH)
-ARCHIVE="WeKnora-lite_${VERSION}_${GOOS}_${GOARCH}"
+ARCHIVE="Gamelib-lite_${VERSION}_${GOOS}_${GOARCH}"
 DIST_DIR="dist/${ARCHIVE}"
 
-echo "=== WeKnora Lite Packager ==="
+echo "=== Gamelib Lite Packager ==="
 echo "  Version : ${VERSION}"
 echo "  Platform: ${GOOS}/${GOARCH}"
 echo "  Output  : dist/${ARCHIVE}.tar.gz"
@@ -51,7 +51,7 @@ if [ ! -f web/index.html ]; then
 fi
 
 # ── Step 2: Build Go binary ──
-echo ">> Building WeKnora-lite binary..."
+echo ">> Building Gamelib-lite binary..."
 export EDITION=lite
 eval "$(./scripts/get_version.sh env)"
 LDFLAGS="-w -s $(./scripts/get_version.sh ldflags)"
@@ -60,14 +60,14 @@ if [ "$(uname)" = "Darwin" ]; then
     export CGO_LDFLAGS="-Wl,-no_warn_duplicate_libraries"
 fi
 CGO_ENABLED=1 go build -tags "sqlite_fts5" -ldflags="${LDFLAGS}" \
-    -o WeKnora-lite ./cmd/server
+    -o Gamelib-lite ./cmd/server
 
 # ── Step 3: Assemble package ──
 echo ">> Assembling package..."
 rm -rf "${DIST_DIR}"
 mkdir -p "${DIST_DIR}/web"
 
-cp WeKnora-lite "${DIST_DIR}/"
+cp Gamelib-lite "${DIST_DIR}/"
 bash ./scripts/copy-licenses.sh "${DIST_DIR}"
 if [ -d web ] && [ -f web/index.html ]; then
     cp -r web/* "${DIST_DIR}/web/"
@@ -81,8 +81,8 @@ if [ -d migrations/sqlite ]; then
     mkdir -p "${DIST_DIR}/migrations/sqlite"
     cp -r migrations/sqlite/* "${DIST_DIR}/migrations/sqlite/"
 fi
-if [ -f deploy/weknora-lite.service ]; then
-    cp deploy/weknora-lite.service "${DIST_DIR}/"
+if [ -f deploy/gamelib-lite.service ]; then
+    cp deploy/gamelib-lite.service "${DIST_DIR}/"
 fi
 
 # ── Step 4: Create tarball ──

@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,6 +43,7 @@ func (r *wikiEnqueueFailureKnowledgeRepo) SetFinalizing(
 func (r *wikiEnqueueFailureKnowledgeRepo) FinalizeSubtask(
 	context.Context,
 	string,
+	int,
 ) (int, bool, error) {
 	return 0, false, nil
 }

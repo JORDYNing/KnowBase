@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/agent/skills"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/agent/skills"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 const (
@@ -51,11 +51,15 @@ var reservedEnvNames = map[string]bool{
 	"PYTHONPATH":      true,
 	"PYTHONHOME":      true,
 	"NODE_OPTIONS":    true,
+	// Reserved for the sandbox itself: the agent-browser wrapper reads them
+	// to isolate one session from its siblings on a shared machine.
+	"GAMELIB_SESSION_ID":   true,
+	"GAMELIB_BROWSER_ROOT": true,
 }
 
 func init() {
 	// The names skill environment preparation actually writes, not a guessed prefix. Output
-	// dir, history root and skill dir currently share WEKNORA_SKILL_, but
+	// dir, history root and skill dir currently share GAMELIB_SKILL_, but
 	// SESSION_INPUT_DIR does not; pulling the list from skills keeps the
 	// blacklist aligned when a fifth injected name appears.
 	for _, name := range skills.InjectedSandboxEnvVars() {
@@ -63,10 +67,10 @@ func init() {
 	}
 }
 
-// reservedEnvPrefix covers future WEKNORA_SKILL_* names the sandbox may start
+// reservedEnvPrefix covers future GAMELIB_SKILL_* names the sandbox may start
 // injecting before the exact list above is updated. Credential names a skill
-// reads — WEKNORA_API_KEY, WEKNORA_BASE_URL, WEKNORA_HOST — are outside it.
-const reservedEnvPrefix = "WEKNORA_SKILL_"
+// reads — GAMELIB_API_KEY, GAMELIB_BASE_URL, GAMELIB_HOST — are outside it.
+const reservedEnvPrefix = "GAMELIB_SKILL_"
 
 // declaredSkillEnv is one entry as the installer agent wrote it.
 //

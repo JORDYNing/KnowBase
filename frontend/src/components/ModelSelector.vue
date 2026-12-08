@@ -27,13 +27,15 @@
         :key="model.id"
         :value="model.id"
         :label="modelDisplayName(model)"
+        :disabled="model.available === false"
       >
         <div class="model-option">
           <t-icon name="check-circle-filled" class="model-icon" />
           <span class="model-name">{{ modelDisplayName(model) }}</span>
           <span v-if="model.display_name" class="model-raw-name">{{ model.name }}</span>
+          <t-tag v-if="model.available === false" size="small" theme="danger" :title="model.unavailable_reason">{{ $t('model.unavailable') }}</t-tag>
           <t-tag v-if="model.is_builtin" size="small" theme="primary">{{ $t('model.builtinTag') }}</t-tag>
-          <t-tag v-if="model.is_default" size="small" theme="success">{{ $t('model.defaultTag') }}</t-tag>
+          <t-tag v-if="isDefaultModelForType(model, modelType)" size="small" theme="success">{{ $t('model.defaultTag') }}</t-tag>
           <span
             v-if="showContextWindow"
             class="model-ctx"
@@ -65,6 +67,7 @@ import { useChatResourcesStore } from '@/stores/chatResources'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { useI18n } from 'vue-i18n'
 import { filterModelsByType } from './modelSelectorFilter'
+import { isDefaultModelForType } from '@/utils/modelDefaults'
 import {
   formatContextWindow,
   isDefaultContextWindow,
@@ -159,6 +162,7 @@ const handleModelChange = (value?: string) => {
     emit('add-model')
     return
   }
+  if (models.value.some(model => model.id === value && model.available === false)) return
   emit('update:selectedModelId', value || '')
 }
 

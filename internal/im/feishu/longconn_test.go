@@ -8,15 +8,167 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Tencent/WeKnora/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/im"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 )
 
+func stringPtr(s string) *string { return &s }
+
+func TestConvertEventPreservesUnmentionedGroupMessage(t *testing.T) {
+	event := &larkim.P2MessageReceiveV1{
+		Event: &larkim.P2MessageReceiveV1Data{
+			Message: &larkim.EventMessage{
+				MessageType: stringPtr("text"),
+				ChatType:    stringPtr("group"),
+				ChatId:      stringPtr("oc_group"),
+				MessageId:   stringPtr("om_message"),
+				Content:     stringPtr(`{"text":"知识库最新文档"}`),
+			},
+			Sender: &larkim.EventSender{
+				SenderId: &larkim.UserId{OpenId: stringPtr("ou_sender")},
+			},
+		},
+	}
+
+	if got := convertEvent(RegionFeishu, "ou_bot", event); got == nil || got.ThreadID != "om_message" || len(got.MentionedUserIDs) != 0 {
+		t.Fatalf("unexpected unmentioned group message: %+v", got)
+	}
+}
+
+func TestConvertEventKeepsGroupMessageThatMentionsBot(t *testing.T) {
+	event := &larkim.P2MessageReceiveV1{
+		Event: &larkim.P2MessageReceiveV1Data{
+			Message: &larkim.EventMessage{
+				MessageType: stringPtr("text"),
+				ChatType:    stringPtr("group"),
+				ChatId:      stringPtr("oc_group"),
+				MessageId:   stringPtr("om_message"),
+				RootId:      stringPtr("om_root"),
+				Content:     stringPtr(`{"text":"@_user_1 亚信有什么ai安全产品"}`),
+				Mentions: []*larkim.MentionEvent{{
+					Key:           stringPtr("@_user_1"),
+					MentionedType: stringPtr("bot"),
+					Name:          stringPtr("Gamelib"),
+					Id:            &larkim.UserId{OpenId: stringPtr("ou_bot")},
+				}},
+			},
+			Sender: &larkim.EventSender{
+				SenderId: &larkim.UserId{OpenId: stringPtr("ou_sender")},
+			},
+		},
+	}
+
+	got := convertEvent(RegionFeishu, "ou_bot", event)
+	if got == nil {
+		t.Fatal("convertEvent() returned nil for group message that mentions the bot")
+	}
+	if got.ThreadID != "om_root" {
+		t.Fatalf("ThreadID = %q, want om_root", got.ThreadID)
+	}
+	if got.Content != "亚信有什么ai安全产品" {
+		t.Fatalf("Content = %q, want %q", got.Content, "亚信有什么ai安全产品")
+	}
+	if got.ChatType != im.ChatTypeGroup {
+		t.Fatalf("ChatType = %q, want %q", got.ChatType, im.ChatTypeGroup)
+	}
+}
+
+func TestConvertEventPreservesOtherBotMention(t *testing.T) {
+	event := &larkim.P2MessageReceiveV1{
+		Event: &larkim.P2MessageReceiveV1Data{
+			Message: &larkim.EventMessage{
+				MessageType: stringPtr("text"),
+				ChatType:    stringPtr("group"),
+				ChatId:      stringPtr("oc_group"),
+				MessageId:   stringPtr("om_message"),
+				Content:     stringPtr(`{"text":"@_user_1 hello"}`),
+				Mentions: []*larkim.MentionEvent{{
+					Key:           stringPtr("@_user_1"),
+					MentionedType: stringPtr("bot"),
+					Name:          stringPtr("OtherBot"),
+					Id:            &larkim.UserId{OpenId: stringPtr("ou_other_bot")},
+				}},
+			},
+			Sender: &larkim.EventSender{
+				SenderId: &larkim.UserId{OpenId: stringPtr("ou_sender")},
+			},
+		},
+	}
+
+	if got := convertEvent(RegionFeishu, "ou_bot", event); got == nil || len(got.MentionedUserIDs) != 1 || got.MentionedUserIDs[0] != "ou_other_bot" {
+		t.Fatalf("other bot mention lost: %+v", got)
+	}
+}
+
+func TestConvertEventResolvesMentions(t *testing.T) {
+	tests := []struct {
+		name     string
+		chatType string
+		msgType  string
+		content  string
+		mentions []*larkim.MentionEvent
+		want     string
+	}{
+		{
+			name:     "direct text names the mentioned person",
+			chatType: "p2p", msgType: "text",
+			content: `{"text":"@_user_1 能获取到信息吗？"}`,
+			mentions: []*larkim.MentionEvent{{
+				Key: stringPtr("@_user_1"), Name: stringPtr("李朝盛"),
+				Id: &larkim.UserId{OpenId: stringPtr("ou_person")},
+			}},
+			want: "@李朝盛 能获取到信息吗？",
+		},
+		{
+			name:     "group text retains a person before the bot",
+			chatType: "group", msgType: "text",
+			content: `{"text":"@_user_1 @_user_2 请查询"}`,
+			mentions: []*larkim.MentionEvent{
+				{Key: stringPtr("@_user_1"), Name: stringPtr("王五"), Id: &larkim.UserId{OpenId: stringPtr("ou_person")}},
+				{
+					Key: stringPtr("@_user_2"), Name: stringPtr("Gamelib"), MentionedType: stringPtr("bot"),
+					Id: &larkim.UserId{OpenId: stringPtr("ou_bot")},
+				},
+			},
+			want: "@王五 请查询",
+		},
+		{
+			name:     "post retains people and everyone but removes this bot",
+			chatType: "group", msgType: "post",
+			content: `{"content":[[{"tag":"at","user_id":"ou_person"},{"tag":"text","text":" 请查询 "},` +
+				`{"tag":"at","user_id":"ou_bot"},{"tag":"at","user_id":"all"}]]}`,
+			mentions: []*larkim.MentionEvent{
+				{Key: stringPtr("@_user_1"), Name: stringPtr("王五"), Id: &larkim.UserId{OpenId: stringPtr("ou_person")}},
+				{
+					Key: stringPtr("@_user_2"), Name: stringPtr("Gamelib"), MentionedType: stringPtr("bot"),
+					Id: &larkim.UserId{OpenId: stringPtr("ou_bot")},
+				},
+			},
+			want: "@王五 请查询 @所有人",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			event := &larkim.P2MessageReceiveV1{Event: &larkim.P2MessageReceiveV1Data{
+				Message: &larkim.EventMessage{
+					MessageType: &tt.msgType, ChatType: &tt.chatType, ChatId: stringPtr("oc_group"),
+					MessageId: stringPtr("om_message"), Content: &tt.content, Mentions: tt.mentions,
+				},
+			}}
+			got := convertEvent(RegionFeishu, "ou_bot", event)
+			if got == nil || got.Content != tt.want {
+				t.Fatalf("convertEvent() = %+v, want content %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestConvertPostEventPreservesEmbeddedImage(t *testing.T) {
-	content := `{"title":"","content":[[{"tag":"at","user_id":"ou_bot"},{"tag":"text","text":"请描述这张图"},{"tag":"img","image_key":"img_v3_abc"}]]}`
+	content := `{"title":"","content":[[{"tag":"at","user_id":"ou_bot"},` +
+		`{"tag":"text","text":"请描述这张图"},{"tag":"img","image_key":"img_v3_abc"}]]}`
 	msg := &larkim.EventMessage{Content: &content}
 
-	got := convertPostEvent(RegionFeishu, msg, "ou_user", "oc_group", im.ChatTypeGroup, "om_message")
+	got := convertPostEvent(RegionFeishu, msg, "ou_user", "oc_group", im.ChatTypeGroup, "om_message", "ou_bot")
 	if got == nil {
 		t.Fatal("convertPostEvent() returned nil")
 	}
@@ -38,7 +190,7 @@ func TestConvertPostEventPreservesImageWithoutText(t *testing.T) {
 	content := `{"title":"","content":[[{"tag":"at","user_id":"ou_bot"},{"tag":"img","image_key":"img_v3_only"}]]}`
 	msg := &larkim.EventMessage{Content: &content}
 
-	got := convertPostEvent(RegionFeishu, msg, "ou_user", "oc_group", im.ChatTypeGroup, "om_message")
+	got := convertPostEvent(RegionFeishu, msg, "ou_user", "oc_group", im.ChatTypeGroup, "om_message", "ou_bot")
 	if got == nil {
 		t.Fatal("convertPostEvent() returned nil")
 	}
@@ -57,7 +209,7 @@ func TestConvertPostEventKeepsTextOnlyPostsAsText(t *testing.T) {
 	content := `{"title":"Status","content":[[{"tag":"text","text":"all systems go"}]]}`
 	msg := &larkim.EventMessage{Content: &content}
 
-	got := convertPostEvent(RegionFeishu, msg, "ou_user", "oc_group", im.ChatTypeGroup, "om_message")
+	got := convertPostEvent(RegionFeishu, msg, "ou_user", "oc_group", im.ChatTypeGroup, "om_message", "ou_bot")
 	if got == nil {
 		t.Fatal("convertPostEvent() returned nil")
 	}
@@ -89,7 +241,7 @@ func TestPostFileAttachments(t *testing.T) {
 				t.Run(transport, func(t *testing.T) {
 					var got *im.IncomingMessage
 					if transport == "websocket" {
-						got = convertPostEvent(RegionFeishu, &larkim.EventMessage{Content: &tc.content}, "ou_user", "oc_group", im.ChatTypeGroup, "om_message")
+						got = convertPostEvent(RegionFeishu, &larkim.EventMessage{Content: &tc.content}, "ou_user", "oc_group", im.ChatTypeGroup, "om_message", "")
 					} else {
 						encodedContent, err := json.Marshal(tc.content)
 						if err != nil {
@@ -118,5 +270,25 @@ func TestPostFileAttachments(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestPostHyperlinksPreserveDestination(t *testing.T) {
+	for _, tc := range []struct{ text, href, want string }{
+		{"这个视频", "https://youtu.be/abcdefghijk", "这个视频 (https://youtu.be/abcdefghijk)"},
+		{"", "https://youtu.be/abcdefghijk", "https://youtu.be/abcdefghijk"},
+		{"https://youtu.be/abcdefghijk", "https://youtu.be/abcdefghijk", "https://youtu.be/abcdefghijk"},
+	} {
+		raw, _ := json.Marshal(map[string]interface{}{"content": [][]map[string]string{{{"tag": "a", "text": tc.text, "href": tc.href}}}})
+		content := string(raw)
+		ws := convertPostEvent(RegionFeishu, &larkim.EventMessage{Content: &content}, "user", "chat", im.ChatTypeDirect, "message", "")
+		encoded, _ := json.Marshal(content)
+		body := `{"header":{"event_type":"im.message.receive_v1"},"event":{"sender":{"sender_id":{"open_id":"user"}},"message":{"message_type":"post","message_id":"message","chat_type":"p2p","chat_id":"chat","content":` + string(encoded) + `}}}`
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest("POST", "/", strings.NewReader(body))
+		hook, err := (&Adapter{region: RegionFeishu}).ParseCallback(ctx)
+		if err != nil || ws == nil || hook == nil || ws.Content != tc.want || hook.Content != tc.want {
+			t.Fatalf("ws=%+v hook=%+v err=%v want=%s", ws, hook, err, tc.want)
+		}
 	}
 }

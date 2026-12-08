@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/agent/tools"
 )
 
 // formatGroundingGuidance applies to every agent template, including saved and
@@ -56,6 +56,31 @@ func formatGroundingGuidance(names []string) string {
 			"insufficient, or needs external/current verification. Prefer authoritative sources and " +
 			"verify the requested version and prerequisites. Do not send private source content to " +
 			"external search.\n")
+	}
+	if slices.Contains(names, tools.ToolYouTubeSearch) {
+		b.WriteString("- YouTube keyword searches: when the user mentions YouTube (case-insensitive) and provides " +
+			"topic keywords with a search intent, call youtube_search and web_search together in the same round, " +
+			"plus an available knowledge search (search_knowledge or wiki_search) within the current scope. " +
+			"These independent reads can run concurrently; do not wait for the knowledge search to fail before " +
+			"searching externally. This applies even if the knowledge base already answers the topic. " +
+			"Honor explicit source restrictions; skip unavailable sources and do not claim they were searched. " +
+			"Use only the user's public search keywords in external queries, never private retrieved content. " +
+			"Preserve successful results when another search fails and report each source's actual status. " +
+			"Summarize findings, then list relevant video titles and source links, explaining relevance from " +
+			"titles and search snippets. Do not imply videos were watched or transcripts read. " +
+			"A video URL supplied only for subtitle import is not a keyword-search request; keep the existing " +
+			"youtube_transcript_import flow and never import videos just because they appeared in search.\n")
+	}
+	if slices.Contains(names, tools.ToolSteamDBSearch) {
+		b.WriteString("- SteamDB queries: use steamdb_search with the game's name to find relevant SteamDB results. " +
+			"Refine the query with the requested topic when more evidence is needed. If multiple games match, " +
+			"confirm the intended game before attributing its metrics. Preserve relevant metrics from all returned " +
+			"search snippets and Content evidence rather than limiting the answer to fixed fields. Search-index " +
+			"values are indexed observations, not verified real-time values; do not invent missing metrics or " +
+			"claim a search snippet verifies the current page. Use read_file on full_output_path to inspect saved " +
+			"complete search evidence. Do not fetch or crawl SteamDB pages with web_fetch, local_browser, shell " +
+			"or another tool. Respect explicit source restrictions and never send private retrieved content or " +
+			"credentials to public search.\n")
 	}
 	if slices.Contains(names, tools.ToolWebFetch) {
 		b.WriteString("- web_fetch is available: read relevant supplied or discovered URLs when " +

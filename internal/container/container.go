@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
 
 	sqlite_vec "github.com/asg017/sqlite-vec-go-bindings/cgo"
 	_ "github.com/duckdb/duckdb-go/v2"
@@ -36,70 +36,77 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
-	"github.com/Tencent/WeKnora/internal/agent/approval"
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	dorisRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/doris"
-	elasticsearchRepoV7 "github.com/Tencent/WeKnora/internal/application/repository/retriever/elasticsearch/v7"
-	elasticsearchRepoV8 "github.com/Tencent/WeKnora/internal/application/repository/retriever/elasticsearch/v8"
-	milvusRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/milvus"
-	neo4jRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/neo4j"
-	openSearchRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/opensearch"
-	postgresRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
-	qdrantRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/qdrant"
-	sqliteRetrieverRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/sqlite"
-	tencentVectorDBRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/tencentvectordb"
-	weaviateRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/weaviate"
-	"github.com/Tencent/WeKnora/internal/application/service"
-	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
-	"github.com/Tencent/WeKnora/internal/application/service/file"
-	"github.com/Tencent/WeKnora/internal/application/service/memory"
-	"github.com/Tencent/WeKnora/internal/application/service/retriever"
-	"github.com/Tencent/WeKnora/internal/browserskill"
-	"github.com/Tencent/WeKnora/internal/common"
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/database"
-	"github.com/Tencent/WeKnora/internal/datasource"
-	confluenceConnector "github.com/Tencent/WeKnora/internal/datasource/connector/confluence"
-	dingtalkConnector "github.com/Tencent/WeKnora/internal/datasource/connector/dingtalk"
-	"github.com/Tencent/WeKnora/internal/datasource/connector/feishu/core"
-	"github.com/Tencent/WeKnora/internal/datasource/connector/feishu/drive"
-	"github.com/Tencent/WeKnora/internal/datasource/connector/feishu/wiki"
-	gitlabConnector "github.com/Tencent/WeKnora/internal/datasource/connector/gitlab"
-	imaConnector "github.com/Tencent/WeKnora/internal/datasource/connector/ima"
-	notionConnector "github.com/Tencent/WeKnora/internal/datasource/connector/notion"
-	rssConnector "github.com/Tencent/WeKnora/internal/datasource/connector/rss"
-	seafileConnector "github.com/Tencent/WeKnora/internal/datasource/connector/seafile"
-	yuqueConnector "github.com/Tencent/WeKnora/internal/datasource/connector/yuque"
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/handler"
-	"github.com/Tencent/WeKnora/internal/handler/session"
-	imPkg "github.com/Tencent/WeKnora/internal/im"
-	"github.com/Tencent/WeKnora/internal/im/dingtalk"
-	"github.com/Tencent/WeKnora/internal/im/feishu"
-	"github.com/Tencent/WeKnora/internal/im/mattermost"
-	"github.com/Tencent/WeKnora/internal/im/qqbot"
-	"github.com/Tencent/WeKnora/internal/im/slack"
-	"github.com/Tencent/WeKnora/internal/im/telegram"
-	"github.com/Tencent/WeKnora/internal/im/wechat"
-	"github.com/Tencent/WeKnora/internal/im/wecom"
-	"github.com/Tencent/WeKnora/internal/im/yunzhijia"
-	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
-	infra_web_search "github.com/Tencent/WeKnora/internal/infrastructure/web_search"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/mcp"
-	"github.com/Tencent/WeKnora/internal/mcpserver"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/embedding"
-	"github.com/Tencent/WeKnora/internal/models/limiter" // register built-in vendors
-	"github.com/Tencent/WeKnora/internal/models/utils/ollama"
-	"github.com/Tencent/WeKnora/internal/router"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/storageallowlist"
-	"github.com/Tencent/WeKnora/internal/stream"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/agent/approval"
+	"github.com/JORDYNing/KnowBase/internal/agent/hitl"
+	"github.com/JORDYNing/KnowBase/internal/agent/operations"
+	"github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	dorisRepo "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/doris"
+	elasticsearchRepoV7 "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/elasticsearch/v7"
+	elasticsearchRepoV8 "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/elasticsearch/v8"
+	milvusRepo "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/milvus"
+	neo4jRepo "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/neo4j"
+	openSearchRepo "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/opensearch"
+	postgresRepo "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/postgres"
+	qdrantRepo "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/qdrant"
+	sqliteRetrieverRepo "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/sqlite"
+	tencentVectorDBRepo "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/tencentvectordb"
+	weaviateRepo "github.com/JORDYNing/KnowBase/internal/application/repository/retriever/weaviate"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	chatpipeline "github.com/JORDYNing/KnowBase/internal/application/service/chat_pipeline"
+	"github.com/JORDYNing/KnowBase/internal/application/service/credential"
+	"github.com/JORDYNing/KnowBase/internal/application/service/file"
+	"github.com/JORDYNing/KnowBase/internal/application/service/memory"
+	"github.com/JORDYNing/KnowBase/internal/application/service/retriever"
+	"github.com/JORDYNing/KnowBase/internal/application/service/sandboxalloc"
+	"github.com/JORDYNing/KnowBase/internal/browserskill"
+	"github.com/JORDYNing/KnowBase/internal/common"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/database"
+	"github.com/JORDYNing/KnowBase/internal/datasource"
+	confluenceConnector "github.com/JORDYNing/KnowBase/internal/datasource/connector/confluence"
+	dingtalkConnector "github.com/JORDYNing/KnowBase/internal/datasource/connector/dingtalk"
+	"github.com/JORDYNing/KnowBase/internal/datasource/connector/feishu/core"
+	"github.com/JORDYNing/KnowBase/internal/datasource/connector/feishu/drive"
+	"github.com/JORDYNing/KnowBase/internal/datasource/connector/feishu/wiki"
+	gitlabConnector "github.com/JORDYNing/KnowBase/internal/datasource/connector/gitlab"
+	imaConnector "github.com/JORDYNing/KnowBase/internal/datasource/connector/ima"
+	nextcloudConnector "github.com/JORDYNing/KnowBase/internal/datasource/connector/nextcloud"
+	notionConnector "github.com/JORDYNing/KnowBase/internal/datasource/connector/notion"
+	rssConnector "github.com/JORDYNing/KnowBase/internal/datasource/connector/rss"
+	seafileConnector "github.com/JORDYNing/KnowBase/internal/datasource/connector/seafile"
+	yuqueConnector "github.com/JORDYNing/KnowBase/internal/datasource/connector/yuque"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/handler"
+	"github.com/JORDYNing/KnowBase/internal/handler/session"
+	imPkg "github.com/JORDYNing/KnowBase/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/im/dingtalk"
+	"github.com/JORDYNing/KnowBase/internal/im/feishu"
+	"github.com/JORDYNing/KnowBase/internal/im/mattermost"
+	"github.com/JORDYNing/KnowBase/internal/im/qqbot"
+	"github.com/JORDYNing/KnowBase/internal/im/slack"
+	"github.com/JORDYNing/KnowBase/internal/im/telegram"
+	"github.com/JORDYNing/KnowBase/internal/im/wechat"
+	"github.com/JORDYNing/KnowBase/internal/im/wecom"
+	"github.com/JORDYNing/KnowBase/internal/im/yunzhijia"
+	"github.com/JORDYNing/KnowBase/internal/infrastructure/docparser"
+	infra_web_search "github.com/JORDYNing/KnowBase/internal/infrastructure/web_search"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/mcp"
+	"github.com/JORDYNing/KnowBase/internal/mcpserver"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/embedding"
+	"github.com/JORDYNing/KnowBase/internal/models/limiter" // register built-in vendors
+	"github.com/JORDYNing/KnowBase/internal/models/utils/ollama"
+	"github.com/JORDYNing/KnowBase/internal/router"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/sandbox/admission"
+	"github.com/JORDYNing/KnowBase/internal/storageallowlist"
+	"github.com/JORDYNing/KnowBase/internal/stream"
+	"github.com/JORDYNing/KnowBase/internal/tracing/langfuse"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/tencent/vectordatabase-sdk-go/tcvectordb"
 	"github.com/weaviate/weaviate-go-client/v5/weaviate"
 	"github.com/weaviate/weaviate-go-client/v5/weaviate/auth"
@@ -161,6 +168,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewTenantAPIKeyRepository))
 	must(container.Provide(repository.NewTenantMemberRepository))
 	must(container.Provide(repository.NewTenantInvitationRepository))
+	must(container.Provide(repository.NewTenantJoinRequestRepository))
 	must(container.Provide(repository.NewAuditLogRepository))
 	must(container.Provide(repository.NewKnowledgeBaseRepository))
 	must(container.Provide(repository.NewKnowledgeRepository))
@@ -176,26 +184,30 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewSystemSettingRepository))
 	must(container.Provide(repository.NewModelCatalogRepository))
 	must(container.Provide(neo4jRepo.NewNeo4jRepository))
+	must(container.Provide(neo4jRepo.NewGraphSearchRepository))
+	must(container.Provide(repository.NewGraphSearchEvidenceRepository))
 	must(container.Provide(repository.NewMCPServiceRepository))
 	must(container.Provide(repository.NewMCPToolApprovalRepository))
+	must(container.Provide(repository.NewAgentPromptRepository))
+	must(container.Provide(repository.NewAgentGrantRepository))
+	must(container.Provide(repository.NewCredentialVaultRepository))
+	must(container.Provide(repository.NewAgentRunSuspensionRepository))
 	must(container.Provide(repository.NewMCPOAuthRepository))
 	must(container.Provide(repository.NewTenantSandboxConfigRepository))
 	must(container.Provide(repository.NewTenantSkillRepository))
 	must(container.Provide(repository.NewCustomAgentRepository))
-	must(container.Provide(repository.NewOrganizationRepository))
-	must(container.Provide(repository.NewKBShareRepository))
-	must(container.Provide(repository.NewAgentShareRepository))
 	must(container.Provide(repository.NewEmbedChannelRepository))
 	must(container.Provide(repository.NewMCPEndpointRepository))
-	must(container.Provide(repository.NewTenantDisabledSharedAgentRepository))
 	must(container.Provide(repository.NewUserResourceFavoriteRepository))
 	must(container.Provide(service.NewWebSearchStateService))
 	must(container.Provide(repository.NewDataSourceRepository))
 	must(container.Provide(repository.NewSyncLogRepository))
 	must(container.Provide(repository.NewWikiPageRepository))
+	must(container.Provide(repository.NewWikiRecoveryRepository))
 	must(container.Provide(repository.NewMemoryRepository))
 	must(container.Provide(repository.NewTaskPendingOpsRepository))
 	must(container.Provide(repository.NewTaskDeadLetterRepository))
+	must(container.Provide(repository.NewSandboxAllocationRepository))
 
 	// MCP manager for managing MCP client connections
 	logger.Debugf(ctx, "[Container] Registering MCP manager...")
@@ -211,6 +223,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(newSandboxManager))
 	must(container.Provide(provideHostApprovalModeLoader))
 	must(container.Provide(provideHostProjectDirsLoader))
+	must(container.Provide(provideHostApprovalModes))
 	must(container.Provide(hostProjectLookup))
 	must(container.Provide(hostModeLookup))
 	must(container.Provide(provideHostSandboxManager))
@@ -225,7 +238,22 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		}
 		return b
 	}))
+	must(container.Provide(newAdmissionRegistry))
+	must(container.Provide(newSessionBindingStore))
 	must(container.Provide(newTenantSandboxResolver))
+	// The resolver admits user-mode sessions, so the allocation service has to
+	// exist before the first Invoke that builds a TenantSandboxResolver
+	// (the chat pipeline plugins construct SessionService, which does).
+	must(container.Provide(func(
+		repo interfaces.SandboxAllocationRepository,
+		configs repository.TenantSandboxConfigRepository,
+		sessions interfaces.SessionRepository,
+	) *sandboxalloc.Service {
+		return sandboxalloc.New(repo, configs, sessions, sandboxRedisNamespace())
+	}))
+	must(container.Provide(newBackgroundActivityRegistry))
+	must(container.Provide(newBackgroundNoticeInbox))
+	must(container.Provide(service.NewBackgroundWork))
 
 	// Business service layer
 	logger.Debugf(ctx, "[Container] Registering business services...")
@@ -233,13 +261,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewTenantAPIKeyService))
 	must(container.Provide(service.NewTenantMemberService))
 	must(container.Provide(service.NewTenantInvitationService))
+	must(container.Provide(service.NewTenantJoinRequestService))
 	must(container.Provide(service.NewAuditLogService))
 	must(container.Provide(service.NewAuditLogRetentionRunner))
 	must(container.Provide(service.NewKnowledgeBaseService))
-	must(container.Provide(service.NewOrganizationService))
-	must(container.Provide(service.NewKBShareService)) // KBShareService must be registered before KnowledgeService and KnowledgeTagService
-	must(container.Provide(service.NewAgentShareService))
+	must(container.Provide(service.NewGraphSearchService))
 	must(container.Provide(service.NewKnowledgeService))
+	must(container.Provide(service.NewYouTubeImportService))
 	must(container.Provide(service.NewSpanTracker))
 	must(container.Provide(service.NewChunkService))
 	must(container.Provide(service.NewKnowledgeTagService))
@@ -261,7 +289,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(func(s *service.TenantSandboxConfigService) service.WorkspaceSandboxPolicy {
 		return s
 	}))
-	must(container.Provide(service.NewWeKnoraCloudService))
 
 	// Extract services - register individual extracters with names
 	must(container.Provide(service.NewChunkExtractService, dig.Name("chunkExtractor")))
@@ -283,6 +310,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewCustomAgentService))
 	must(container.Provide(service.NewUserResourceFavoriteService))
 	must(container.Provide(service.NewWikiPageService))
+	must(container.Provide(service.NewWikiRecoveryService))
 	must(container.Provide(service.NewWikiIngestService, dig.Name("wikiIngest")))
 	must(container.Provide(service.NewWikiLintService))
 	must(container.Provide(service.NewEmbedChannelService))
@@ -298,7 +326,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewStorageBackendRepository))
 	must(container.Provide(repository.NewResourceRepository))
 	must(container.Provide(repository.NewTemporaryDocumentRepository))
-	must(container.Provide(service.NewResourceCatalog))
+	must(container.Provide(service.NewResourceCatalogWithStorage))
 	// TenantStoreOwnership adapter used by the retriever factory functions
 	// to verify that a resolved VectorStore belongs to the caller's tenant.
 	must(container.Provide(retriever.NewVectorStoreRepoOwnership))
@@ -318,17 +346,49 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewStorageBackendServiceWithResources))
 	must(container.Provide(func(s *service.StorageBackendService) interfaces.StorageBackendService { return s }))
 	must(container.Provide(func(s *service.StorageBackendService) interfaces.StorageBackendResolver { return s }))
+	// Config deletion drains in-flight creates on the same admission registry
+	// the resolver injects into managers, then drops that config's machines.
+	must(container.Invoke(func(
+		svc *service.TenantSandboxConfigService,
+		repo interfaces.SandboxAllocationRepository,
+		reg admission.Registry,
+	) {
+		svc.WithAllocationRepo(repo).WithAdmission(reg)
+	}))
 
 	// Agent service layer (requires event bus, web search service)
 	// SessionService is passed as parameter to CreateAgentEngine method when creating AgentService
 	logger.Debugf(ctx, "[Container] Registering event bus and agent service...")
 	must(container.Provide(event.NewEventBus))
 	must(container.Provide(service.NewSessionSandboxPinner))
-	must(container.Provide(func(cfg *config.Config, s interfaces.MCPToolApprovalService, rdb *redis.Client) *approval.Gate {
-		return approval.NewGate(cfg, &approval.Adapter{Svc: s}, rdb)
+	must(container.Provide(func(
+		cfg *config.Config,
+		prompts interfaces.AgentPromptRepository,
+		suspensions interfaces.AgentRunSuspensionRepository,
+		rdb *redis.Client,
+	) *hitl.Broker {
+		opts := []hitl.Option{hitl.WithSuspensionStore(suspensions)}
+		if cfg != nil && cfg.Agent != nil {
+			opts = append(opts, hitl.WithSuspendExpiry(cfg.Agent.PromptExpiry()))
+		}
+		return hitl.NewBroker(prompts, rdb, opts...)
+	}))
+	must(container.Provide(service.NewSuspendedRunService))
+	must(container.Provide(func(
+		cfg *config.Config, s interfaces.MCPToolApprovalService, broker *hitl.Broker,
+		grants interfaces.AgentGrantRepository,
+	) *approval.Gate {
+		return approval.NewGate(cfg, &approval.Adapter{Svc: s}, broker).WithGrants(grants)
 	}))
 	// Expose Gate as MCPApproval interface so AgentService and others can depend on the abstraction.
 	must(container.Provide(func(g *approval.Gate) approval.MCPApproval { return g }))
+	must(container.Provide(credential.NewVault))
+	must(container.Provide(credential.NewHandleStore))
+	must(container.Provide(func(
+		g *approval.Gate, v *credential.Vault, h *credential.HandleStore,
+	) *credential.Submitter {
+		return credential.NewSubmitter(g, v, h)
+	}))
 	must(container.Provide(func(cleaner interfaces.ResourceCleaner, db *gorm.DB) (*browserskill.Manager, error) {
 		manager := browserskill.NewManager(browserskill.NewStore(db))
 		if err := manager.ValidateConfiguration(); err != nil {
@@ -337,6 +397,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		cleaner.RegisterWithName("BrowserSkill", func() error { manager.Close(); return nil })
 		return manager, nil
 	}))
+	// Agent catalog operations dispatch into the router, which is built later
+	// and binds itself to this dispatcher.
+	must(container.Provide(operations.NewHandlerDispatcher))
+	// Collaboration workers bind SessionService after the dependency graph is built.
+	must(container.Provide(service.NewAgentCollaboration))
+	must(container.Provide(service.NewNotificationService))
+	must(container.Provide(service.NewAutomationService))
 	must(container.Provide(service.NewAgentService))
 
 	// Session service (depends on agent service)
@@ -377,14 +444,16 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	) *service.PinnedSessionSandbox {
 		return service.NewPinnedSessionSandbox(pinner, resolver, mgr, host)
 	}))
+	must(container.Provide(newShellJobService))
 	must(container.Provide(func(
 		mgr sandbox.Manager,
 		pinned *service.PinnedSessionSandbox,
+		activity interfaces.ActivityRegistry,
 	) *service.WorkspaceCheckpointer {
 		if runner, ok := mgr.(service.SandboxShellRunner); ok {
-			return service.NewWorkspaceCheckpointer(runner)
+			return service.NewWorkspaceCheckpointer(runner).WithActivityRegistry(activity)
 		}
-		return service.NewWorkspaceCheckpointer(pinned)
+		return service.NewWorkspaceCheckpointer(pinned).WithActivityRegistry(activity)
 	}))
 	must(container.Provide(func(
 		mgr sandbox.Manager,
@@ -411,6 +480,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		return pinned
 	}))
 	must(container.Provide(service.NewSessionForkServiceFromRepos))
+	must(container.Invoke(func(f *service.SessionForkService, a *sandboxalloc.Service) {
+		f.WithAllocations(a)
+	}))
 	must(container.Provide(func(
 		mgr sandbox.Manager,
 		pinned *service.PinnedSessionSandbox,
@@ -428,7 +500,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 
 	// SandboxTerminalService opens interactive PTYs on session sandboxes for
 	// the frontend terminal panel. First-use provisioning takes a sandbox
-	// config ID already resolved by the WebSocket handler (own or shared agent).
+	// current-tenant config ID already resolved by the WebSocket handler.
 	must(container.Provide(service.NewSandboxTerminalService))
 	// One-shot desktop handshake tickets. Falls back to an in-process store
 	// when Redis is absent (Lite mode), same as the binding store.
@@ -513,8 +585,75 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// it), but Invoke constructs the whole chain. SessionService needs
 	// *chatpipeline.EventManager, which only exists after the pipeline
 	// block above — starting the reaper any earlier panics.
+	// The allocation service itself is provided before the resolver: the
+	// pipeline Invokes above construct SessionService, which needs it.
+	must(container.Invoke(func(
+		p *service.SessionSandboxPinner, skills *service.TenantSkillService, a *sandboxalloc.Service,
+	) {
+		p.WithPlacer(a)
+		skills.WithPlacer(a)
+	}))
+	// Tombstones are allocation rows. Wire the cleaner only where a remote
+	// sandbox config can be resolved. Lite and host stay unwired, so a delete
+	// there does not write one.
+	must(container.Provide(sandboxalloc.NewWorkspaceCleaner))
+	must(container.Invoke(func(
+		s interfaces.SessionService,
+		c *sandboxalloc.WorkspaceCleaner,
+		resolver sandbox.TenantSandboxResolver,
+	) {
+		if handler.Edition == "lite" || resolver == nil {
+			return
+		}
+		if svc, ok := s.(interface {
+			WithWorkspaceCleaner(*sandboxalloc.WorkspaceCleaner)
+		}); ok {
+			svc.WithWorkspaceCleaner(c)
+		}
+	}))
+	// Deleting a Web account retires that account's sessions before the user
+	// row goes. Lite and host stay unwired, same as session deletion, so a
+	// delete there does not write allocation rows.
+	must(container.Invoke(func(
+		u interfaces.UserService,
+		c *sandboxalloc.WorkspaceCleaner,
+		resolver sandbox.TenantSandboxResolver,
+	) {
+		if handler.Edition == "lite" || resolver == nil {
+			return
+		}
+		if svc, ok := u.(interface {
+			WithSandboxReleaser(service.SandboxOwnerReleaser)
+		}); ok {
+			svc.WithSandboxReleaser(c)
+		}
+	}))
+	// Admin release uses the same cleaner. Lite and host stay unwired, so
+	// those editions do not gain a path that writes allocation rows.
+	must(container.Invoke(func(
+		cfgSvc *service.TenantSandboxConfigService,
+		cleaner *sandboxalloc.WorkspaceCleaner,
+		resolver sandbox.TenantSandboxResolver,
+	) {
+		if handler.Edition == "lite" || resolver == nil {
+			return
+		}
+		cfgSvc.WithUserMachineReleaser(cleaner)
+	}))
 	must(container.Invoke(startTenantSkillReaper))
 	logger.Debugf(ctx, "[Container] Tenant skill reaper registered")
+	must(
+		container.Invoke(
+			func(r *service.AgentCollaboration, s interfaces.SessionService, cleaner interfaces.ResourceCleaner) {
+				r.Bind(s)
+				cleaner.RegisterWithName("AgentCollaboration", func() error {
+					ctx, cancel := context.WithTimeout(context.Background(), cleanupStepTimeout)
+					defer cancel()
+					return r.Runtime.Stop(ctx)
+				})
+			},
+		),
+	)
 	must(container.Provide(func(
 		sessions interfaces.SessionRepository,
 		resolver sandbox.TenantSandboxResolver,
@@ -526,14 +665,28 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	}))
 	must(container.Invoke(startForkSnapshotReaper))
 	logger.Debugf(ctx, "[Container] Fork snapshot reaper registered")
+	must(container.Provide(func(
+		svc *sandboxalloc.Service, cleaner *sandboxalloc.WorkspaceCleaner,
+		configs repository.TenantSandboxConfigRepository, redisClient *redis.Client,
+	) *sandboxalloc.UserMachineGC {
+		var client redis.UniversalClient
+		if redisClient != nil {
+			client = redisClient
+		}
+		return sandboxalloc.NewUserMachineGC(svc, cleaner, configs, client)
+	}))
+	must(container.Invoke(startUserMachineGC))
+	logger.Debugf(ctx, "[Container] User machine GC registered")
 
 	// HTTP handlers layer
 	logger.Debugf(ctx, "[Container] Registering HTTP handlers...")
 	must(container.Provide(handler.NewTenantHandler))
 	must(container.Provide(handler.NewTenantMemberHandler))
 	must(container.Provide(handler.NewTenantInvitationHandler))
+	must(container.Provide(handler.NewTenantJoinRequestHandler))
 	must(container.Provide(handler.NewAuditLogHandler))
 	must(container.Provide(handler.NewKnowledgeBaseHandler))
+	must(container.Provide(handler.NewGraphSearchHandler))
 	must(container.Provide(handler.NewKnowledgeHandler))
 	must(container.Provide(handler.NewChunkHandler))
 	must(container.Provide(handler.NewFAQHandler))
@@ -552,18 +705,70 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewEvaluationHandler))
 	must(container.Provide(handler.NewInitializationHandler))
 	must(container.Provide(handler.NewAuthHandler))
+	must(container.Provide(service.NewDocumentProgressService))
 	must(container.Provide(handler.NewSystemHandler))
-	// Dig resolves exact types; adapt the registered service to the handler's
-	// narrower SharedAgentLookup interface at the composition boundary.
+	// Adapt handler dependencies at the composition boundary.
 	must(container.Provide(func(
 		mcpService interfaces.MCPServiceService,
 		toolApprovals interfaces.MCPToolApprovalService,
 		gate *approval.Gate,
 		models interfaces.ModelService,
-		agents interfaces.AgentShareService,
+		grants interfaces.AgentGrantRepository,
+		secureForms *credential.Submitter,
 	) *handler.MCPServiceHandler {
-		return handler.NewMCPServiceHandler(mcpService, toolApprovals, gate, models, agents)
+		return handler.NewMCPServiceHandler(mcpService, toolApprovals, gate, models).
+			WithGrants(grants).WithSecureForms(secureForms)
 	}))
+	must(container.Provide(handler.NewCredentialVaultHandler))
+	must(container.Invoke(func(agents interfaces.AgentService, handles *credential.HandleStore) {
+		if handles == nil {
+			return
+		}
+		if s, ok := agents.(interface{ SetSecretHandles(tools.SecretHandles) }); ok {
+			s.SetSecretHandles(handles)
+		}
+	}))
+	must(container.Invoke(func(
+		sessions *session.Handler, mcp *handler.MCPServiceHandler,
+		broker *hitl.Broker, runs *service.SuspendedRunService, rewind *service.SessionRewindService,
+		collaboration *service.AgentCollaboration, automations *service.AutomationService,
+		sessionService interfaces.SessionService,
+		messages *handler.MessageHandler, gate *approval.Gate, streams interfaces.StreamManager,
+	) {
+		rewind.SetSuspendedRuns(runs)
+		sessions.SetSuspendedRuns(broker, runs)
+		sessions.SetCollaborationStopper(collaboration.Stop)
+		// Automation runs resume under their automation, delegated ones
+		// through the collaboration scheduler; neither as an ordinary chat.
+		sessions.SetDelegatedPromptRouter(func(ctx context.Context, p *types.AgentPrompt) bool {
+			return automations.HandlesPrompt(ctx, p) || collaboration.HandlesPrompt(ctx, p)
+		})
+		messages.DelegatedPrompts = collaboration.PendingPrompts
+		messages.CollaborationStatuses = collaboration.HistoryStatuses
+		collaboration.BindRecovery(broker, gate, streams)
+		collaboration.ParentEvents = sessions.CollaborationEvents
+		collaboration.ChildEvents = sessions.CollaborationEvents
+		collaboration.ParentSteer = sessions.CollaborationSteer
+		runs.RecoverAnswered = func(ctx context.Context, p *types.AgentPrompt) (bool, error) {
+			if ok, err := automations.RecoverAnswered(ctx, p); ok || err != nil {
+				return ok, err
+			}
+			return collaboration.RecoverAnswered(ctx, p)
+		}
+		automations.Bind(sessionService, broker, runs, streams)
+		automations.Events = sessions.CollaborationEvents
+		automations.StopDelegation = collaboration.StopOwned
+		broker.SetRunHooks(runs.Hooks())
+		runs.StopDelegation = func(ctx context.Context, p *types.AgentPrompt) error {
+			return collaboration.StopPrompt(ctx, p)
+		}
+		mcp.SetRunResumer(sessions)
+		mcp.SetScheduledPromptRouter(automations.HandlesPrompt)
+		collaboration.Runtime.Start(context.Background())
+		automations.Start(context.Background())
+	}))
+	// Start only after the delegation close hook is installed.
+	must(container.Invoke(startAgentPromptReaper))
 	must(container.Provide(handler.NewMCPCredentialsHandler))
 	must(container.Provide(handler.NewMCPOAuthHandler))
 	must(container.Provide(handler.NewModelCredentialsHandler))
@@ -576,12 +781,12 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewCustomAgentHandler))
 	must(container.Provide(handler.NewUserResourceFavoriteHandler))
 	must(container.Provide(func(
-		s *service.TenantSkillService, agents interfaces.AgentShareService,
+		s *service.TenantSkillService,
 	) *handler.SkillHandler {
-		return handler.NewSkillHandler(s, s, agents)
+		return handler.NewSkillHandler(s, s)
 	}))
-	must(container.Provide(handler.NewOrganizationHandler))
 	must(container.Provide(handler.NewMemoryHandler))
+	must(container.Provide(handler.NewAutomationHandler))
 
 	// Data source handler
 	must(container.Provide(handler.NewDataSourceHandler))
@@ -594,7 +799,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewIMHandler))
 	must(container.Provide(handler.NewEmbedChannelHandler))
 	must(container.Provide(handler.NewMCPEndpointHandler))
-	must(container.Provide(handler.NewWeKnoraCloudHandler))
 	logger.Debugf(ctx, "[Container] HTTP handlers registered")
 
 	// Wire the chat package's local image resolver so multimodal chat can read
@@ -623,6 +827,14 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Invoke(func(cleaner interfaces.ResourceCleaner, _ *browserskill.Manager) {
 		cleaner.Promote("BrowserSkill")
 	}))
+	must(container.Invoke(startShellJobSweeper))
+	// Background shell jobs shut down before the database and streams: their
+	// watchers write terminal state locally and must not race the cleanup that
+	// follows. Cleanup runs in reverse, so promote runs them first. A missing
+	// name is a no-op, so the web build can invoke this without a local hook.
+	must(container.Invoke(func(cleaner interfaces.ResourceCleaner, _ *service.ShellJobService) {
+		cleaner.Promote("LocalShellJobs")
+	}))
 
 	logger.Infof(ctx, "[Container] Container initialization completed successfully")
 	return container
@@ -632,8 +844,8 @@ func BuildContainer(container *dig.Container) *dig.Container {
 // hook. Stored local:// URLs are relative to the resolved storage base dir and
 // do NOT encode the owning tenant's configured PathPrefix, so resolving them to
 // disk bytes requires rebuilding the FileService from that tenant's storage
-// config. The owning tenant is parsed from the URL's first path segment, which
-// correctly handles cross-tenant shared resources (e.g. shared KB images).
+// config. The owning tenant is parsed from the URL's first path segment;
+// this storage adapter resolves bytes only, after resource admission upstream.
 func registerChatLocalImageResolver(
 	tenantRepo interfaces.TenantRepository,
 	storageResolver interfaces.StorageBackendResolver,
@@ -710,7 +922,7 @@ func initLangfuse() (*langfuse.Manager, error) {
 }
 
 // defaultModelMaxConcurrency is the per-model cap on concurrent background
-// (ingestion/enrichment) chat calls when WEKNORA_MODEL_MAX_CONCURRENCY /
+// (ingestion/enrichment) chat calls when GAMELIB_MODEL_MAX_CONCURRENCY /
 // model.max_concurrency is unset. summary / question / graph enrichment all
 // share the same model, so this bounds their combined pressure on one provider
 // across every replica. Interactive chat is never gated.
@@ -725,7 +937,7 @@ func resolveModelMaxConcurrency(ss interfaces.SystemSettingService) int {
 		return defaultModelMaxConcurrency
 	}
 	return int(ss.GetInt(context.Background(), "model.max_concurrency",
-		"WEKNORA_MODEL_MAX_CONCURRENCY", int64(defaultModelMaxConcurrency)))
+		"GAMELIB_MODEL_MAX_CONCURRENCY", int64(defaultModelMaxConcurrency)))
 }
 
 // registerModelConcurrencyLimiter builds the Redis-backed per-model background
@@ -846,7 +1058,7 @@ func initDatabase(cfg *config.Config) (*gorm.DB, error) {
 	case "sqlite":
 		dbPath := os.Getenv("DB_PATH")
 		if dbPath == "" {
-			dbPath = "./data/weknora.db"
+			dbPath = "./data/gamelib.db"
 		}
 		if dir := filepath.Dir(dbPath); dir != "." && dir != "" {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -866,6 +1078,7 @@ func initDatabase(cfg *config.Config) (*gorm.DB, error) {
 		NowFunc: func() time.Time {
 			return time.Now().UTC()
 		},
+		Logger: newGormLogger(os.Stdout),
 	})
 	if err != nil {
 		return nil, err
@@ -947,6 +1160,7 @@ func initDatabase(cfg *config.Config) (*gorm.DB, error) {
 		sqlDB.SetMaxOpenConns(1)
 	} else {
 		sqlDB.SetMaxIdleConns(10)
+		applyDBMaxOpenConns(context.Background(), sqlDB)
 	}
 	sqlDB.SetConnMaxLifetime(time.Duration(10) * time.Minute)
 
@@ -964,7 +1178,9 @@ func resolveStorageProviderPending(db *gorm.DB) {
 	storageType = strings.ToLower(storageType)
 
 	result := db.Exec(
-		`UPDATE knowledge_bases SET storage_provider_config = ? WHERE storage_provider_config IS NOT NULL AND storage_provider_config->>'provider' = '__pending_env__'`,
+		"UPDATE knowledge_bases SET storage_provider_config = ? WHERE "+
+			"storage_provider_config IS NOT NULL AND storage_provider_config->>'provider' = "+
+			"'__pending_env__'",
 		fmt.Sprintf(`{"provider":"%s"}`, storageType),
 	)
 	if result.Error != nil {
@@ -1047,9 +1263,16 @@ func migrateLegacyStorageBackends(db *gorm.DB) {
 						desired = types.StorageBackendFromEnvironment(tenant.ID)
 					}
 					if desired != nil && desired.Provider == provider {
-						_ = db.Model(&types.StorageBackend{}).Where("id = ?", existing.ID).Updates(map[string]interface{}{
-							"name": desired.Name, "config": desired.Config, "source": desired.Source, "status": desired.Status, "updated_at": time.Now(),
-						}).Error
+						_ = db.Model(&types.StorageBackend{}).
+							Where("id = ?", existing.ID).
+							Updates(map[string]interface{}{
+								"name":       desired.Name,
+								"config":     desired.Config,
+								"source":     desired.Source,
+								"status":     desired.Status,
+								"updated_at": time.Now(),
+							}).
+							Error
 					}
 				}
 				backendIDs[provider] = existing.ID
@@ -1063,7 +1286,13 @@ func migrateLegacyStorageBackends(db *gorm.DB) {
 				continue
 			}
 			if err := db.Create(backend).Error; err != nil {
-				logger.Warnf(context.Background(), "Failed to migrate %s storage for workspace %d: %v", provider, tenant.ID, err)
+				logger.Warnf(
+					context.Background(),
+					"Failed to migrate %s storage for workspace %d: %v",
+					provider,
+					tenant.ID,
+					err,
+				)
 				continue
 			}
 			backendIDs[provider] = backend.ID
@@ -1071,7 +1300,12 @@ func migrateLegacyStorageBackends(db *gorm.DB) {
 		if tenant.DefaultStorageBackendID == nil {
 			if id := backendIDs[defaultProvider]; id != "" {
 				if err := db.Model(&types.Tenant{}).Where("id = ?", tenant.ID).Update("default_storage_backend_id", id).Error; err != nil {
-					logger.Warnf(context.Background(), "Failed to set default storage backend for workspace %d: %v", tenant.ID, err)
+					logger.Warnf(
+						context.Background(),
+						"Failed to set default storage backend for workspace %d: %v",
+						tenant.ID,
+						err,
+					)
 				}
 			}
 		}
@@ -1086,7 +1320,10 @@ func migrateLegacyStorageBackends(db *gorm.DB) {
 				provider = defaultProvider
 			}
 			if id := backendIDs[provider]; id != "" {
-				_ = db.Model(&types.KnowledgeBase{}).Where("id = ? AND storage_backend_id IS NULL", kb.ID).Update("storage_backend_id", id).Error
+				_ = db.Model(&types.KnowledgeBase{}).
+					Where("id = ? AND storage_backend_id IS NULL", kb.ID).
+					Update("storage_backend_id", id).
+					Error
 			}
 		}
 	}
@@ -1132,7 +1369,10 @@ func initFileService(cfg *config.Config, catalog interfaces.ResourceCatalog) (in
 	if err != nil {
 		return nil, err
 	}
-	return file.NewResourceCatalogFileService(inner, catalog), nil
+	if _, dummy := inner.(*file.DummyFileService); dummy {
+		return file.NewResourceCatalogFileService(inner, catalog), nil
+	}
+	return file.NewGlobalResourceCatalogFileService(inner, catalog), nil
 }
 
 func initRawFileService(_ *config.Config) (interfaces.FileService, error) {
@@ -1199,7 +1439,7 @@ func initRawFileService(_ *config.Config) (interfaces.FileService, error) {
 		}
 		pathPrefix := os.Getenv("S3_PATH_PREFIX")
 		if pathPrefix == "" {
-			pathPrefix = "weknora/"
+			pathPrefix = "gamelib/"
 		}
 		return file.NewS3FileService(
 			os.Getenv("S3_ENDPOINT"),
@@ -1219,7 +1459,7 @@ func initRawFileService(_ *config.Config) (interfaces.FileService, error) {
 		obsRegion := os.Getenv("OBS_REGION")
 		obsPathPrefix := os.Getenv("OBS_PATH_PREFIX")
 		if obsPathPrefix == "" {
-			obsPathPrefix = "weknora/"
+			obsPathPrefix = "gamelib/"
 		}
 		return file.NewObsFileService(
 			os.Getenv("OBS_ENDPOINT"),
@@ -1239,7 +1479,7 @@ func initRawFileService(_ *config.Config) (interfaces.FileService, error) {
 		}
 		pathPrefix := os.Getenv("OSS_PATH_PREFIX")
 		if pathPrefix == "" {
-			pathPrefix = "weknora/"
+			pathPrefix = "gamelib/"
 		}
 		return file.NewOssFileServiceWithTempBucket(
 			os.Getenv("OSS_ENDPOINT"),
@@ -1517,7 +1757,7 @@ func initRetrieveEngineRegistry(
 		}
 		dorisDatabase := os.Getenv("DORIS_DATABASE")
 		if dorisDatabase == "" {
-			dorisDatabase = "weknora"
+			dorisDatabase = "gamelib"
 		}
 		dorisUsername := os.Getenv("DORIS_USERNAME")
 		if dorisUsername == "" {
@@ -1697,7 +1937,7 @@ func initDocReaderClient(cfg *config.Config) (interfaces.DocumentReader, error) 
 	switch transport {
 	case "http", "https":
 		if addr != "" && !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
-			addr = "http://" + addr
+			addr = transport + "://" + addr
 		}
 		return docparser.NewHTTPDocumentReader(addr)
 	default:
@@ -1796,26 +2036,35 @@ func NewDuckDB() (*sql.DB, error) {
 // Each provider type is registered with its factory function that accepts parameters.
 // Provider instances are created on-demand when tenants configure them.
 func registerWebSearchProviders(registry *infra_web_search.Registry) {
-	registry.Register("duckduckgo", infra_web_search.NewDuckDuckGoProvider)
-	registry.Register("google", infra_web_search.NewGoogleProvider)
-	registry.Register("bing", infra_web_search.NewBingProvider)
-	registry.Register("tavily", infra_web_search.NewTavilyProvider)
-	registry.Register("ollama", infra_web_search.NewOllamaProvider)
-	registry.Register("baidu", infra_web_search.NewBaiduProvider)
-	registry.Register("searxng", infra_web_search.NewSearxngProvider)
-	registry.Register("keenable", infra_web_search.NewKeenableProvider)
-	registry.Register("zhipu", infra_web_search.NewZhipuProvider)
-	registry.Register("exa", infra_web_search.NewExaProvider)
-	registry.Register("metaso", infra_web_search.NewMetasoProvider)
-	registry.Register("bocha", infra_web_search.NewBochaProvider)
-	registry.Register("brave", infra_web_search.NewBraveProvider)
-	registry.Register("serply", infra_web_search.NewSerplyProvider)
+	for _, spec := range []infra_web_search.Spec{
+		{Type: "duckduckgo", Search: infra_web_search.NewDuckDuckGoProvider},
+		{Type: "google", Search: infra_web_search.NewGoogleProvider},
+		{Type: "bing", Search: infra_web_search.NewBingProvider},
+		{Type: "tavily", Search: infra_web_search.NewTavilyProvider},
+		{Type: "ollama", Search: infra_web_search.NewOllamaProvider},
+		{Type: "baidu", Search: infra_web_search.NewBaiduProvider},
+		{Type: "searxng", Search: infra_web_search.NewSearxngProvider},
+		{Type: "keenable", Search: infra_web_search.NewKeenableProvider},
+		{Type: "zhipu", Search: infra_web_search.NewZhipuProvider},
+		{Type: "exa", Search: infra_web_search.NewExaProvider},
+		{Type: "metaso", Search: infra_web_search.NewMetasoProvider},
+		{Type: "bocha", Search: infra_web_search.NewBochaProvider},
+	} {
+		registry.Add(spec)
+	}
+	registry.Add(infra_web_search.Spec{Type: "brave", Filters: true, Search: infra_web_search.NewBraveProvider})
+	registry.Add(infra_web_search.Spec{Type: "serply", Filters: true, Search: infra_web_search.NewSerplyProvider})
+	registry.Add(infra_web_search.Spec{
+		Type: "deepseek", Search: infra_web_search.NewDeepSeekProvider, Fetch: infra_web_search.NewDeepSeekFetch,
+	})
+	registry.Add(infra_web_search.Spec{Type: "searchapi", Filters: true, Search: infra_web_search.NewSearchAPIProvider})
 }
 
 // registerIMService registers adapter factories, loads enabled channels, and
 // wires the process-lifetime shutdown hook. Each platform's factory lives in
 // its own subpackage to keep this file focused on wiring.
-func registerIMService(imService *imPkg.Service, cleaner interfaces.ResourceCleaner) {
+func registerIMService(imService *imPkg.Service, cleaner interfaces.ResourceCleaner, youtubeImport interfaces.YouTubeImportService) {
+	imService.WithYouTubeImportService(youtubeImport)
 	imService.RegisterAdapterFactory("wecom", wecom.NewFactory())
 	imService.RegisterAdapterFactory("feishu", feishu.NewFactory(feishu.RegionFeishu))
 	// Lark is Feishu's international cloud: same adapter, different host/tenant.
@@ -1885,6 +2134,9 @@ func initConnectorRegistry() (*datasource.ConnectorRegistry, error) {
 	}
 	if err := registry.Register(seafileConnector.NewConnector()); err != nil {
 		errs = errors.Join(errs, fmt.Errorf("register seafile connector: %w", err))
+	}
+	if err := registry.Register(nextcloudConnector.NewConnector()); err != nil {
+		errs = errors.Join(errs, fmt.Errorf("register nextcloud connector: %w", err))
 	}
 
 	// Future connectors will be registered here:
@@ -1969,6 +2221,60 @@ func startForkSnapshotReaper(reaper *service.ForkSnapshotReaper, cleaner interfa
 		}
 	}()
 	cleaner.RegisterWithName("ForkSnapshotReaper", func() error {
+		close(stop)
+		return nil
+	})
+}
+
+// startAgentPromptReaper takes over prompts whose owner stopped renewing its
+// lease and suspended prompts past their expiry, so a crash never leaves a
+// prompt or its run open forever.
+func startAgentPromptReaper(runs *service.SuspendedRunService, cleaner interfaces.ResourceCleaner) {
+	stop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				if _, err := runs.Reap(context.Background(), time.Now()); err != nil {
+					logger.Warnf(context.Background(), "[AgentPromptReaper] reap failed: %v", err)
+				}
+			case <-stop:
+				return
+			}
+		}
+	}()
+	cleaner.RegisterWithName("AgentPromptReaper", func() error {
+		close(stop)
+		return nil
+	})
+}
+
+// startUserMachineGC reclaims empty user machines hourly. Every replica runs
+// the ticker; the Redis lock inside RunOnce lets one of them scan.
+func startUserMachineGC(gc *sandboxalloc.UserMachineGC, cleaner interfaces.ResourceCleaner) {
+	if gc == nil || cleaner == nil {
+		logger.Warnf(context.Background(), "[Container] user machine GC unavailable")
+		return
+	}
+	stop := make(chan struct{})
+	go func() {
+		timer := time.NewTimer(2 * time.Minute)
+		defer timer.Stop()
+		for {
+			select {
+			case <-timer.C:
+				if _, err := gc.RunOnce(context.Background()); err != nil {
+					logger.Warnf(context.Background(), "[UserMachineGC] run failed: %v", err)
+				}
+				timer.Reset(sandboxalloc.UserMachineGCInterval)
+			case <-stop:
+				return
+			}
+		}
+	}()
+	cleaner.RegisterWithName("UserMachineGC", func() error {
 		close(stop)
 		return nil
 	})

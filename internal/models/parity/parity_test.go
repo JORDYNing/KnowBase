@@ -25,13 +25,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/models"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/models/providers"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/types"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/models"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/models/providers"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -459,7 +459,6 @@ func TestLegacyProviderDetection(t *testing.T) {
 		"https://api.lkeap.cloud.tencent.com/v1":            "lkeap",
 		"https://integrate.api.nvidia.com/v1":               "nvidia",
 		"https://api.novita.ai/openai/v1":                   "novita",
-		"https://weknora.weixin.qq.com":                     "weknoracloud",
 		"http://localhost:8000/v1":                          "generic",
 		"":                                                  "generic",
 	}
@@ -630,28 +629,9 @@ func TestEveryChatModelRequestShape(t *testing.T) {
 	}
 }
 
-// TestWeKnoraCloudTransport pins the two things that vendor needs and no
+// RemovedCloudTransport pins the two things that vendor needs and no
 // other vendor does: a signed request to a non-standard path, and plain-text
 // content because the endpoint rejects multi-part messages.
-func TestWeKnoraCloudTransport(t *testing.T) {
-	v, ok := modelruntime.Get("weknoracloud")
-	require.True(t, ok)
-	require.NotNil(t, v.Endpoint, "WeKnora Cloud needs a custom endpoint")
-	url, _ := v.Endpoint(providers.EndpointRequest{
-		BaseURL: "https://weknora.weixin.qq.com", ModelType: types.ModelTypeKnowledgeQA,
-	})
-	assert.Equal(t, "https://weknora.weixin.qq.com/api/v1/chat/completions", url)
-
-	resolved := resolve(t, "weknoracloud", "any-model")
-	assert.False(t, resolved.OpenAICompletions.SupportsMultiContent,
-		"WeKnora Cloud needs multi-content flattened to text")
-
-	cfg := &chat.ChatConfig{Provider: "weknoracloud", ModelName: "any-model", AppID: "app", AppSecret: "secret"}
-	body := buildBody(t, cfg, &api.Options{}, false)
-	messages, _ := json.Marshal(body["messages"])
-	assert.Contains(t, string(messages), `"content":"hi"`, "content must be a plain string")
-}
-
 // TestGeminiLegacyBaseURLKeepsOpenAIProtocol covers the rows that exist in
 // databases today: Gemini chat models were stored with the OpenAI-compatible
 // base URL, and those must keep speaking that protocol after the switch to
@@ -778,5 +758,55 @@ func TestEveryCatalogModelDocumentsItsSource(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestMiniMaxM4EffortAndOutputBudget(t *testing.T) {
+	graded := []api.ReasoningEffort{
+		api.ReasoningLow, api.ReasoningMedium, api.ReasoningHigh, api.ReasoningXHigh, api.ReasoningMax,
+	}
+	for _, route := range []struct {
+		path string
+		api  api.API
+	}{
+		{"/v1", api.APIOpenAICompletions},
+		{"/anthropic", api.APIAnthropicMessages},
+	} {
+		t.Run(string(route.api), func(t *testing.T) {
+			cfg := &chat.ChatConfig{
+				Provider: providers.MinimaxID, ModelName: "MiniMax-M4", BaseURL: "http://127.0.0.1" + route.path,
+			}
+			r, err := chat.Resolve(cfg)
+			require.NoError(t, err)
+			require.Equal(t, route.api, r.API)
+			require.Equal(t, 1_000_000, r.Spec.ContextWindow)
+			require.Equal(t, 262_144, r.Spec.MaxOutputTokens)
+			wantLevels := append([]api.ReasoningEffort{api.ReasoningAuto}, graded...)
+			require.Equal(t, wantLevels, r.Capabilities().ThinkingLevels)
+			for _, level := range append([]api.ReasoningEffort{"", api.ReasoningOff}, graded...) {
+				for _, stream := range []bool{false, true} {
+					body := buildBody(t, cfg, &api.Options{ReasoningEffort: level, MaxTokens: 16}, stream)
+					require.Equal(t, float64(16), body["max_tokens"])
+					require.NotContains(t, body, "max_completion_tokens")
+					if !level.Graded() {
+						require.NotContains(t, body, "thinking")
+						require.NotContains(t, body, "reasoning_effort")
+						require.NotContains(t, body, "output_config")
+					} else if route.api == api.APIAnthropicMessages {
+						require.Equal(t, map[string]any{"effort": string(level)}, body["output_config"])
+						require.NotContains(t, body, "reasoning_effort")
+					} else {
+						require.Equal(t, string(level), body["reasoning_effort"])
+						require.NotContains(t, body, "output_config")
+					}
+				}
+			}
+			if route.api == api.APIAnthropicMessages {
+				// A setting saved on a model row takes precedence over the catalog facade.
+				cfg.Spec = &types.ModelSpecOverride{Compat: map[string]any{"supports_effort": false}}
+				body := buildBody(t, cfg, &api.Options{ReasoningEffort: api.ReasoningHigh}, false)
+				require.NotContains(t, body, "output_config")
+			}
+		})
 	}
 }

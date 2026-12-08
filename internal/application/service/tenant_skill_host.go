@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // hostSkillTargetName labels local installs wherever a config name is shown.
@@ -56,7 +56,7 @@ type hostInstallRun struct {
 
 // runHostInstall is runInstall's tail for Lite. Everything up to the
 // ownership check and heartbeat is shared; from here the install writes a
-// version directory under ~/.weknora/skills and switches a symlink instead of
+// version directory under ~/.gamelib/skills and switches a symlink instead of
 // building a provider snapshot.
 func (s *TenantSkillService) runHostInstall(ctx context.Context, r hostInstallRun) error {
 	if !s.host.SkillsAvailable() {
@@ -109,7 +109,7 @@ func (s *TenantSkillService) runHostInstall(ctx context.Context, r hostInstallRu
 		return err
 	}
 	declaredEnvs, envsDeclared := readHostEnvDeclaration(ctx, r.skillID, versionDir, r.bundle)
-	if cache, err := noSymlinkPath(versionDir, ".weknora", "cache"); err != nil {
+	if cache, err := noSymlinkPath(versionDir, ".gamelib", "cache"); err != nil {
 		logger.Warnf(ctx, "[skill] clear install cache of %s refused: %v", versionDir, err)
 	} else if err := os.RemoveAll(cache); err != nil {
 		logger.Warnf(ctx, "[skill] clear install cache of %s failed: %v", versionDir, err)
@@ -236,7 +236,7 @@ func writeHostSkillFiles(dir string, bundle *SkillBundle) error {
 	return nil
 }
 
-// readHostEnvDeclaration mirrors readEnvDeclaration for a file the WeKnora
+// readHostEnvDeclaration mirrors readEnvDeclaration for a file the Gamelib
 // process can read directly.
 func readHostEnvDeclaration(
 	ctx context.Context, skillID, versionDir string, bundle *SkillBundle,
@@ -320,7 +320,7 @@ func buildHostInstallPrompt(versionDir string, bundle *SkillBundle, tools map[st
 	if bundle != nil {
 		skillMD = string(bundle.Files["SKILL.md"])
 	}
-	return fmt.Sprintf(`Install this WeKnora skill on the user's computer.
+	return fmt.Sprintf(`Install this Gamelib skill on the user's computer.
 
 Skill directory: %s
 %s
@@ -340,8 +340,8 @@ Hard requirements:
 - Declare the environment variables this skill needs AT RUN TIME with write_skill_file to %s,
   as JSON: {"env":[{"name":"TAVILY_API_KEY","description":"what the skill uses it for","required":true}]}.
   Names must be UPPER_SNAKE_CASE and appear literally in the skill's files. Never write a value.
-  If the skill needs none, write {"env":[]}. Do not declare WEKNORA_SKILL_DIR,
-  WEKNORA_SKILL_OUTPUT_DIR, WEKNORA_SKILL_HISTORY_ROOT or WEKNORA_SESSION_INPUT_DIR.
+  If the skill needs none, write {"env":[]}. Do not declare GAMELIB_SKILL_DIR,
+  GAMELIB_SKILL_OUTPUT_DIR, GAMELIB_SKILL_HISTORY_ROOT or GAMELIB_SESSION_INPUT_DIR.
 - Create the venv with pip present: `+"`uv venv --seed %s/.venv`"+`,
   or `+"`python3 -m venv %s/.venv`"+` when uv is missing.
 

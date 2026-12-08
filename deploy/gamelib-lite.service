@@ -1,0 +1,23 @@
+[Unit]
+Description=Gamelib Lite - Knowledge Base Management System
+After=network.target
+
+[Service]
+Type=simple
+User=gamelib
+Group=gamelib
+WorkingDirectory=/opt/gamelib
+EnvironmentFile=/opt/gamelib/.env.lite
+ExecStart=/opt/gamelib/Gamelib-lite
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/gamelib/data
+
+[Install]
+WantedBy=multi-user.target

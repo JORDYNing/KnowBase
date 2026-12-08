@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/internal/middleware"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/middleware"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // The stubs below implement only the methods ContinueStream reaches; embedding
@@ -22,9 +22,15 @@ import (
 
 type stubSessionService struct {
 	interfaces.SessionService
+	// session, when set, is the row GetSession returns. Background-work tests
+	// use it so the handler must key work by session.TenantID.
+	session *types.Session
 }
 
 func (s *stubSessionService) GetSession(_ context.Context, id string) (*types.Session, error) {
+	if s != nil && s.session != nil {
+		return s.session, nil
+	}
 	return &types.Session{ID: id, TenantID: 1}, nil
 }
 
@@ -98,6 +104,8 @@ func (s *stubStreamManager) ClearLiveRun(context.Context, string, string) error 
 	return nil
 }
 
+func (s *stubStreamManager) ResetEvents(context.Context, string, string) error { return nil }
+
 // completedAnswerStream is one assistant turn whose answer embeds a knowledge-base
 // image, with the resource handle straddling two deltas as it does in production
 // when the model-context decoder flushes mid-reference.
@@ -141,7 +149,7 @@ func continueStream(t *testing.T, query string) (int, string) {
 }
 
 // Default behaviour: the SSE stream keeps carrying internal handles, which the
-// WeKnora frontend resolves through the authenticated /files proxy.
+// Gamelib frontend resolves through the authenticated /files proxy.
 func TestContinueStream_DefaultEmitsHandles(t *testing.T) {
 	code, body := continueStream(t, "")
 	require.Equal(t, http.StatusOK, code, body)

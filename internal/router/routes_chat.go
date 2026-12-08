@@ -3,8 +3,8 @@ package router
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/Tencent/WeKnora/internal/handler"
-	"github.com/Tencent/WeKnora/internal/handler/session"
+	"github.com/JORDYNing/KnowBase/internal/handler"
+	"github.com/JORDYNing/KnowBase/internal/handler/session"
 )
 
 // RegisterMessageRoutes 注册消息相关的路由。
@@ -27,6 +27,8 @@ func RegisterMessageRoutes(r *gin.RouterGroup, handler *handler.MessageHandler, 
 	{
 		historyMessages.POST("/search", g.Viewer(), handler.SearchMessages)
 		historyMessages.GET("/chat-history-stats", g.Viewer(), handler.GetChatHistoryKBStats)
+		messages.With(apiKeyManageTenantSettings(apiKeyFullAccess())).
+			POST("/chat-history-index/clear", g.Admin(), handler.ClearChatHistoryIndex)
 		chatMessages.GET("/:session_id/load", g.Viewer(), handler.LoadMessages)
 		chatMessages.DELETE("/:session_id/:id", g.Viewer(), handler.DeleteMessage)
 	}
@@ -52,9 +54,14 @@ func RegisterSessionRoutes(
 	{
 		sessions.POST("", handler.CreateSession)
 		sessions.DELETE("/batch", handler.BatchDeleteSessions)
+		// Chat-box voice input: not session-bound so the new-chat page can dictate
+		// before a session exists. The agent's ASR switch gates it in the handler.
+		sessions.POST("/transcriptions", handler.TranscribeVoiceInput)
 		sessions.GET("/:id", handler.GetSession)
 		sessions.GET("", handler.GetSessionsByTenant)
 		sessions.PUT("/:id", handler.UpdateSession)
+		sessions.GET("/:id/host-approval-mode", handler.GetHostApprovalMode)
+		sessions.PUT("/:id/host-approval-mode", handler.SetHostApprovalMode)
 		sessions.DELETE("/:id", handler.DeleteSession)
 		sessions.DELETE("/:id/messages", handler.ClearSessionMessages)
 		sessions.POST("/:session_id/generate_title", handler.GenerateTitle)
@@ -79,6 +86,13 @@ func RegisterSessionRoutes(
 		sessions.GET("/:id/steer", handler.ListSteerMessages)
 		sessions.DELETE("/:id/steer/:steer_id", handler.DeleteSteerMessage)
 		sessions.POST("/:session_id/steer/:steer_id/inject", handler.PromoteSteerMessage)
+		// Background work: cheap list for the chip, on-demand output for the
+		// user, owner-only cancel. Same WorkHandler the model tools use.
+		// GET stays on :id and POST on :session_id so each verb's radix tree
+		// keeps the wildcard name it already uses.
+		sessions.GET("/:id/background-work", handler.ListBackgroundWork)
+		sessions.GET("/:id/background-work/:work_id", handler.GetBackgroundWork)
+		sessions.POST("/:session_id/background-work/:work_id/cancel", handler.CancelBackgroundWork)
 		// POST and DELETE share this path but gin maintains a separate radix tree
 		// per HTTP verb, and the existing trees use different wildcard names
 		// (POST uses :session_id, DELETE uses :id). Use whatever matches each
@@ -109,8 +123,7 @@ func RegisterSessionRoutes(
 		sessions.GET("/:id/artifacts", handler.ListSessionArtifacts)
 		sessions.GET("/:id/messages/:message_id/artifacts", handler.ListMessageArtifacts)
 		sessions.GET("/:id/messages/:message_id/artifacts/:index/download", handler.DownloadMessageArtifact)
-		// Deleting reclaims the stored bytes, so it is owner-only: unlike the
-		// download above it does not honour shared-agent read access.
+		// Deleting reclaims the stored bytes and therefore requires session ownership.
 		sessions.DELETE("/:id/messages/:message_id/artifacts/:index", handler.DeleteMessageArtifact)
 	}
 

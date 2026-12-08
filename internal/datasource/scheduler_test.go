@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/hibiken/asynq"
 )
 
@@ -50,6 +50,15 @@ func (r *fakeDataSourceRepo) Update(_ context.Context, ds *types.DataSource) err
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.dataSources[ds.ID] = ds
+	return nil
+}
+
+func (r *fakeDataSourceRepo) UpdateStatus(_ context.Context, id, status string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ds, ok := r.dataSources[id]; ok {
+		ds.Status = status
+	}
 	return nil
 }
 
@@ -462,4 +471,8 @@ func TestScheduler_TriggerSync_NotFound(t *testing.T) {
 	if enqueuer.count.Load() != 0 {
 		t.Error("should not enqueue for non-existent data source")
 	}
+}
+
+func (*fakeDataSourceRepo) PatchSyncSettings(context.Context, *types.DataSource, types.JSON, []string) error {
+	panic("unexpected PatchSyncSettings call")
 }

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // TestCheckSufficientSummaryContent verifies the gate that prevents getSummary
@@ -128,6 +128,16 @@ func TestValidateSummaryOutput(t *testing.T) {
 		{
 			name:     "valid response is trimmed",
 			response: &types.ChatResponse{Content: "  useful summary \n"},
+			want:     "useful summary",
+		},
+		{
+			name:      "think-only response rejected",
+			response:  &types.ChatResponse{Content: "<think>\nreasoning\n</think>\n"},
+			wantError: true,
+		},
+		{
+			name:     "inline think block is stripped",
+			response: &types.ChatResponse{Content: "<think>\nreasoning\n</think>\nuseful summary"},
 			want:     "useful summary",
 		},
 		{

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #
-# 本地构建 + 打包 WeKnora macOS 桌面应用 (.app)
+# 本地构建 + 打包 Gamelib macOS 桌面应用 (.app)
 #
 # 用法:
 #   ./scripts/package-mac-app.sh
@@ -13,11 +13,11 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${ROOT_DIR}"
 
-APP_NAME="WeKnora Lite"
+APP_NAME="Gamelib Lite"
 APP_BUNDLE="${APP_NAME}.app"
 DIST_DIR="dist/${APP_BUNDLE}"
 
-echo "=== WeKnora Mac App Packager ==="
+echo "=== Gamelib Mac App Packager ==="
 echo "  Output: dist/${APP_BUNDLE}"
 echo ""
 
@@ -26,13 +26,16 @@ if [ "${SKIP_FRONTEND:-}" != "1" ]; then
     if [ -f frontend/package.json ]; then
         echo ">> Building frontend..."
         (cd frontend && npm ci --prefer-offline && npm run build)
-        # Lite 后端从 ./web 提供 SPA（见 internal/router serveFrontendStatic），与 package-lite.sh 一致须用 dist 更新 web
-        echo ">> Sync frontend/dist -> web/"
-        rm -rf web
-        cp -r frontend/dist web
     else
         echo ">> No frontend/package.json found, skipping frontend build"
     fi
+fi
+
+# SKIP_FRONTEND 只跳过编译，仍将现有前端产物复制到桌面资源目录。
+if [ -f frontend/dist/index.html ]; then
+    echo ">> Sync frontend/dist -> web/"
+    rm -rf web
+    cp -r frontend/dist web
 fi
 
 if [ ! -f web/index.html ]; then
@@ -45,7 +48,7 @@ echo ">> Building Wails Desktop App..."
 # 如果没有 wails 命令行工具，提醒安装
 if ! command -v wails >/dev/null 2>&1; then
     echo "Wails CLI not found. Please install it first:"
-    echo "go install github.com/wailsapp/wails/v2/cmd/wails@latest"
+    echo "go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0"
     exit 1
 fi
 
@@ -65,8 +68,9 @@ export GOLANG_PROTOBUF_REGISTRATION_CONFLICT=warn
 eval "$(./scripts/get_version.sh env)"
 LDFLAGS="$(./scripts/get_version.sh ldflags) -X 'google.golang.org/protobuf/reflect/protoregistry.conflictPolicy=warn'"
 
-# 默认生成 Wails 绑定（供 window.go.main.App.* 等）；若加 -skipbindings 则需在 OnDomReady 注入 __WEKNORA_API_BASE__
-(cd cmd/desktop && wails build -clean -tags "sqlite_fts5" -ldflags="$LDFLAGS" -o "${APP_NAME}")
+# 默认生成 Wails 绑定（供 window.go.main.App.* 等）。前端通过 HTTP 代理加载，
+# 并在下方复制到 Resources/web；无需 Wails 扫描或创建 go:embed 目录。
+(cd cmd/desktop && wails build -clean -skipembedcreate -m -nosyncgomod -tags "sqlite_fts5" -ldflags="$LDFLAGS" -o "${APP_NAME}")
 
 # ── Step 3: Copy generated .app to dist ──
 echo ">> Assembling package..."

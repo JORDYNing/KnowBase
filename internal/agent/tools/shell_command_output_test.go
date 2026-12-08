@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/event"
 	"github.com/stretchr/testify/require"
 )
 

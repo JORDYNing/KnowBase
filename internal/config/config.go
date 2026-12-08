@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/spf13/viper"
 	"gopkg.in/yaml.v3"
@@ -51,6 +51,73 @@ type AgentConfig struct {
 	// ToolApprovalTimeoutSeconds is how long the agent waits for human approval on a flagged MCP tool.
 	// 0 means default 600 (10 minutes).
 	ToolApprovalTimeoutSeconds int `yaml:"tool_approval_timeout_seconds" json:"tool_approval_timeout_seconds"`
+	// PromptSuspendEnabled lets a run that waits on a suspendable prompt (tool
+	// approval) end after PromptHotWaitSeconds and persist its state instead of
+	// blocking up to ToolApprovalTimeoutSeconds. Unset means enabled.
+	PromptSuspendEnabled *bool `yaml:"prompt_suspend_enabled" json:"prompt_suspend_enabled"`
+	// PromptHotWaitSeconds is how long a suspendable prompt waits in memory
+	// before the run is suspended. 0 means default 120.
+	PromptHotWaitSeconds int `yaml:"prompt_hot_wait_seconds" json:"prompt_hot_wait_seconds"`
+	// PromptExpireSeconds is how long a suspended prompt stays answerable.
+	// 0 means default 604800 (7 days); a negative value never expires.
+	PromptExpireSeconds int `yaml:"prompt_expire_seconds" json:"prompt_expire_seconds"`
+	// MCPDirectoryMaxAgeSeconds is how old a saved MCP tool directory may
+	// become before its next use re-lists it from the server. 0 means default
+	// 3600 (1 hour); a negative value turns the age check off.
+	MCPDirectoryMaxAgeSeconds int `yaml:"mcp_directory_max_age_seconds" json:"mcp_directory_max_age_seconds"`
+}
+
+// Defaults for suspendable agent prompts.
+const (
+	DefaultPromptHotWait = 120 * time.Second
+	DefaultPromptExpire  = 7 * 24 * time.Hour
+)
+
+// DefaultMCPDirectoryMaxAge is the default age at which a saved MCP tool
+// directory is re-listed on its next use. A stateless MCP server that is
+// redeployed keeps its existing connections open, so for those servers this
+// age is how soon new tools and instructions reach saved directories. One
+// re-list per user, service and hour costs a connection, an initialize and a
+// tools/list, made in the background.
+const DefaultMCPDirectoryMaxAge = time.Hour
+
+// MCPDirectoryMaxAge returns the age at which a saved MCP tool directory is
+// re-listed on its next use; zero means the age check is off.
+func (c *AgentConfig) MCPDirectoryMaxAge() time.Duration {
+	switch {
+	case c == nil || c.MCPDirectoryMaxAgeSeconds == 0:
+		return DefaultMCPDirectoryMaxAge
+	case c.MCPDirectoryMaxAgeSeconds < 0:
+		return 0
+	default:
+		return time.Duration(c.MCPDirectoryMaxAgeSeconds) * time.Second
+	}
+}
+
+// PromptSuspend reports whether suspendable prompts may suspend their run.
+func (c *AgentConfig) PromptSuspend() bool {
+	return c == nil || c.PromptSuspendEnabled == nil || *c.PromptSuspendEnabled
+}
+
+// PromptHotWait returns the in-memory wait before a run is suspended.
+func (c *AgentConfig) PromptHotWait() time.Duration {
+	if c == nil || c.PromptHotWaitSeconds <= 0 {
+		return DefaultPromptHotWait
+	}
+	return time.Duration(c.PromptHotWaitSeconds) * time.Second
+}
+
+// PromptExpiry returns how long a suspended prompt stays answerable; zero
+// means it never expires.
+func (c *AgentConfig) PromptExpiry() time.Duration {
+	switch {
+	case c == nil || c.PromptExpireSeconds == 0:
+		return DefaultPromptExpire
+	case c.PromptExpireSeconds < 0:
+		return 0
+	default:
+		return time.Duration(c.PromptExpireSeconds) * time.Second
+	}
 }
 
 // IMConfig configures the IM integration service.
@@ -210,53 +277,25 @@ type TenantConfig struct {
 	DefaultSessionDescription string `yaml:"default_session_description" json:"default_session_description"`
 	// EnableCrossTenantAccess enables cross-tenant access for users with permission
 	EnableCrossTenantAccess bool `yaml:"enable_cross_tenant_access" json:"enable_cross_tenant_access"`
-	// EnableRBAC turns on tenant-level role enforcement (issue #1303).
-	// Pointer so we can distinguish "unset" from "explicit false":
-	//   nil           — fall back to the built-in default (true) applied
-	//                   by applyAuthAndTenantDefaults.
-	//   pointer false — operators opted into the logging-only rollout
-	//                   window (set via config.yaml `enable_rbac: false`
-	//                   or env `WEKNORA_TENANT_ENABLE_RBAC=false`).
-	//   pointer true  — enforcement on (the new default).
-	// Read through IsRBACEnforced so callers stay nil-safe.
+	// EnableRBAC is retained for configuration compatibility. Role enforcement
+	// is always enabled; legacy false values cannot turn it off.
 	EnableRBAC *bool `yaml:"enable_rbac" json:"enable_rbac"`
-	// MaxOwnedPerUser caps how many tenants a single non-superuser can
-	// create (and Own) via self-service POST /tenants. Counts only Owner
-	// memberships so being invited as Admin/Editor/Viewer in another
-	// tenant doesn't burn quota. Cross-tenant superusers
-	// (CanAccessAllTenants) are exempt.
-	//   > 0 — enforce the cap (handler returns 429 when reached).
-	//   = 0 — fall back to defaultMaxOwnedTenantsPerUser in the handler.
-	//   < 0 — disable the cap entirely (not recommended in shared deployments).
-	//
-	// Env override: WEKNORA_TENANT_MAX_OWNED_PER_USER (integer). When set
-	// and parseable it always wins over config.yaml so operators can
-	// loosen / tighten the quota without a redeploy. See
-	// applyAuthAndTenantDefaults for the semantics of <0 / 0 / >0.
+	// MaxOwnedPerUser is a legacy self-service quota and is no longer used.
+	// Ordinary accounts cannot create tenants regardless of this value.
 	MaxOwnedPerUser int `yaml:"max_owned_per_user" json:"max_owned_per_user" mapstructure:"max_owned_per_user"`
-	// SelfServiceCreationEnabled controls whether ordinary authenticated
-	// users may create a workspace for themselves. Nil preserves the
-	// historical default (enabled); cross-tenant superusers are exempt.
+	// SelfServiceCreationEnabled is retained for configuration compatibility.
+	// Ordinary workspace creation is disabled regardless of this legacy value.
 	SelfServiceCreationEnabled *bool `yaml:"self_service_creation_enabled" json:"self_service_creation_enabled" mapstructure:"self_service_creation_enabled"`
 }
 
-// IsRBACEnforced reports whether tenant-level role enforcement is
-// active. Nil receiver or nil EnableRBAC pointer means "operator did
-// not opt out", which after applyAuthAndTenantDefaults is the new
-// default (true). Callers that need to treat a nil *Config as
-// fail-open (legacy behaviour) should keep their own `cfg != nil`
-// short-circuit before invoking this helper.
+// IsRBACEnforced is always true for the collaborative team deployment.
 func (t *TenantConfig) IsRBACEnforced() bool {
-	if t == nil || t.EnableRBAC == nil {
-		return true
-	}
-	return *t.EnableRBAC
+	return true
 }
 
-// IsSelfServiceCreationEnabled reports whether ordinary users may create
-// tenants. Nil keeps the historical behaviour enabled.
+// IsSelfServiceCreationEnabled is always false for human accounts.
 func (t *TenantConfig) IsSelfServiceCreationEnabled() bool {
-	return t == nil || t.SelfServiceCreationEnabled == nil || *t.SelfServiceCreationEnabled
+	return false
 }
 
 // AuditConfig governs durable audit log behaviour. Writes happen on
@@ -275,19 +314,10 @@ type AuditConfig struct {
 
 // AuthConfig governs the user authentication entry points.
 type AuthConfig struct {
-	// RegistrationMode controls public and invitation password registration.
-	//   "self_serve" (default) — anyone may register; a new tenant is
-	//                            auto-created and the registrant becomes
-	//                            its Owner. Preserves existing behaviour.
-	//   "invite_register"      — new users need a valid invitation link.
-	//   "invite_only"          — no password registration; invitations can
-	//                            only be accepted by existing accounts.
-	//                            Kept as the legacy disabled mode.
+	// RegistrationMode is retained for compatibility and fixed to invite_only.
+	// Human authentication and account provisioning use Feishu exclusively.
 	RegistrationMode string `yaml:"registration_mode" json:"registration_mode"`
-	// DefaultTenantMode controls public password-registration provisioning.
-	// create_personal preserves the historical one-user-one-workspace default;
-	// tenantless creates only the identity and waits for an invitation or an
-	// explicit self-service tenant creation.
+	// DefaultTenantMode is fixed to tenantless; membership follows approval.
 	DefaultTenantMode      string `yaml:"default_tenant_mode" json:"default_tenant_mode"`
 	ComplexPasswordEnabled bool   `yaml:"complex_password_enabled" json:"complex_password_enabled"`
 }
@@ -317,6 +347,7 @@ type OIDCUserInfoMapping struct {
 
 type OIDCAuthConfig struct {
 	Enable                bool                 `yaml:"enable"                 json:"enable"`
+	PKCEEnabled           bool                 `yaml:"pkce_enabled"           json:"pkce_enabled"`
 	IssuerURL             string               `yaml:"issuer_url"             json:"issuer_url"`
 	DiscoveryURL          string               `yaml:"discovery_url"          json:"discovery_url"`
 	ProviderDisplayName   string               `yaml:"provider_display_name"  json:"provider_display_name"`
@@ -559,7 +590,9 @@ func LoadConfig() (*Config, error) {
 	})
 
 	// 使用处理后的配置内容
-	viper.ReadConfig(strings.NewReader(result))
+	if err := viper.ReadConfig(strings.NewReader(result)); err != nil {
+		return nil, fmt.Errorf("error parsing expanded config: %w", err)
+	}
 
 	// 解析配置到结构体
 	var cfg Config
@@ -625,7 +658,7 @@ func LoadConfig() (*Config, error) {
 
 	// Surface RBAC enforcement state at startup. air's hot-reload only
 	// rebuilds the binary on Go-source changes; it does NOT re-source
-	// .env, so a `WEKNORA_TENANT_ENABLE_RBAC=true` flip while the dev
+	// .env, so a `GAMELIB_TENANT_ENABLE_RBAC=true` flip while the dev
 	// loop is already running silently has no effect until the dev
 	// script restarts. Logging this once at startup makes the
 	// "I edited .env but the gates still aren't firing" trap obvious
@@ -635,10 +668,10 @@ func LoadConfig() (*Config, error) {
 	xtAccess := cfg.Tenant != nil && cfg.Tenant.EnableCrossTenantAccess
 	fmt.Printf(
 		"[config] tenant RBAC enforcement: enable_rbac=%v cross_tenant_access=%v "+
-			"(env: WEKNORA_TENANT_ENABLE_RBAC=%q WEKNORA_TENANT_ENABLE_CROSS_TENANT_ACCESS=%q)\n",
+			"(env: GAMELIB_TENANT_ENABLE_RBAC=%q GAMELIB_TENANT_ENABLE_CROSS_TENANT_ACCESS=%q)\n",
 		rbacOn, xtAccess,
-		os.Getenv("WEKNORA_TENANT_ENABLE_RBAC"),
-		os.Getenv("WEKNORA_TENANT_ENABLE_CROSS_TENANT_ACCESS"),
+		os.Getenv("GAMELIB_TENANT_ENABLE_RBAC"),
+		os.Getenv("GAMELIB_TENANT_ENABLE_CROSS_TENANT_ACCESS"),
 	)
 
 	return &cfg, nil
@@ -742,6 +775,9 @@ func applyOIDCEnvOverrides(cfg *Config) {
 	if value := strings.TrimSpace(os.Getenv("OIDC_AUTH_ENABLE")); value != "" {
 		cfg.OIDCAuth.Enable = strings.EqualFold(value, "true")
 	}
+	if value := strings.TrimSpace(os.Getenv("OIDC_AUTH_PKCE_ENABLED")); value != "" {
+		cfg.OIDCAuth.PKCEEnabled = strings.EqualFold(value, "true")
+	}
 	if value := strings.TrimSpace(os.Getenv("OIDC_AUTH_ISSUER_URL")); value != "" {
 		cfg.OIDCAuth.IssuerURL = value
 	}
@@ -811,6 +847,7 @@ func applyFeishuLoginEnvOverrides(cfg *Config) {
 		cfg.FeishuLogin.AppSecret = value
 	}
 	if value := strings.TrimSpace(os.Getenv("FEISHU_LOGIN_SCOPES")); value != "" {
+		value = strings.Trim(value, `"'`)
 		cfg.FeishuLogin.Scopes = strings.Fields(strings.ReplaceAll(value, ",", " "))
 	}
 	if value := strings.TrimSpace(os.Getenv("FEISHU_LOGIN_AUTHORIZATION_ENDPOINT")); value != "" {
@@ -857,7 +894,7 @@ func applyKnowledgeBaseEnvOverrides(cfg *Config) {
 	if cfg.KnowledgeBase.DocumentProcessTimeout <= 0 {
 		cfg.KnowledgeBase.DocumentProcessTimeout = DefaultDocumentProcessTimeout
 	}
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_DOCUMENT_PROCESS_TIMEOUT")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_DOCUMENT_PROCESS_TIMEOUT")); value != "" {
 		if d, err := time.ParseDuration(value); err == nil {
 			cfg.KnowledgeBase.DocumentProcessTimeout = d
 		}
@@ -865,7 +902,7 @@ func applyKnowledgeBaseEnvOverrides(cfg *Config) {
 	if cfg.KnowledgeBase.DocReaderCallTimeout <= 0 {
 		cfg.KnowledgeBase.DocReaderCallTimeout = 30 * time.Minute
 	}
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_DOCREADER_CALL_TIMEOUT")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_DOCREADER_CALL_TIMEOUT")); value != "" {
 		if d, err := time.ParseDuration(value); err == nil && d > 0 {
 			cfg.KnowledgeBase.DocReaderCallTimeout = d
 		}
@@ -875,11 +912,11 @@ func applyKnowledgeBaseEnvOverrides(cfg *Config) {
 // applyNetworkEnvOverrides configures global network timeouts that are not
 // scoped to a single config section. The outbound (SSRF-safe) dial timeout
 // governs how quickly an unreachable model/connector endpoint fails; it
-// defaults to 5s and can be raised via WEKNORA_OUTBOUND_DIAL_TIMEOUT for
+// defaults to 5s and can be raised via GAMELIB_OUTBOUND_DIAL_TIMEOUT for
 // slow-to-connect serverless endpoints.
 func applyNetworkEnvOverrides() {
 	dialTimeout := 5 * time.Second
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_OUTBOUND_DIAL_TIMEOUT")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_OUTBOUND_DIAL_TIMEOUT")); value != "" {
 		if d, err := time.ParseDuration(value); err == nil && d > 0 {
 			dialTimeout = d
 		}
@@ -891,7 +928,7 @@ func applyAgentEnvOverrides(cfg *Config) {
 	if cfg.Agent == nil {
 		cfg.Agent = &AgentConfig{}
 	}
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_AGENT_LLM_TIMEOUT")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_AGENT_LLM_TIMEOUT")); value != "" {
 		if timeout, err := time.ParseDuration(value); err == nil {
 			cfg.Agent.LLMCallTimeout = int(timeout.Seconds())
 		} else if sec, err := time.ParseDuration(value + "s"); err == nil {
@@ -901,12 +938,26 @@ func applyAgentEnvOverrides(cfg *Config) {
 	}
 	// MCP tool human-approval wait timeout (issue #1173). Accepts Go duration
 	// (e.g. "10m", "30s") or a bare number interpreted as seconds.
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_AGENT_TOOL_APPROVAL_TIMEOUT")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_AGENT_TOOL_APPROVAL_TIMEOUT")); value != "" {
 		if d, err := time.ParseDuration(value); err == nil {
 			cfg.Agent.ToolApprovalTimeoutSeconds = int(d.Seconds())
 		} else if d, err := time.ParseDuration(value + "s"); err == nil {
 			cfg.Agent.ToolApprovalTimeoutSeconds = int(d.Seconds())
 		}
+	}
+	// Age at which a saved MCP tool directory is re-listed on its next use.
+	// Accepts a Go duration or a bare number of seconds; a negative value
+	// turns the age check off.
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_AGENT_MCP_DIRECTORY_MAX_AGE")); value != "" {
+		if d, err := time.ParseDuration(value); err == nil {
+			cfg.Agent.MCPDirectoryMaxAgeSeconds = int(d.Seconds())
+		} else if d, err := time.ParseDuration(value + "s"); err == nil {
+			cfg.Agent.MCPDirectoryMaxAgeSeconds = int(d.Seconds())
+		}
+	}
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_AGENT_PROMPT_SUSPEND")); value != "" {
+		enabled := strings.EqualFold(value, "true")
+		cfg.Agent.PromptSuspendEnabled = &enabled
 	}
 }
 
@@ -920,19 +971,19 @@ func applyAgentEnvOverrides(cfg *Config) {
 //     historical registration behaviour)
 //   - tenant.enable_rbac      -> true (enforce role checks unless an
 //     operator explicitly opts into the logging-only rollout window via
-//     config.yaml `enable_rbac: false` or `WEKNORA_TENANT_ENABLE_RBAC=false`).
+//     config.yaml `enable_rbac: false` or `GAMELIB_TENANT_ENABLE_RBAC=false`).
 //   - tenant.self_service_creation_enabled -> true (preserves ordinary
 //     authenticated users' ability to create workspaces).
 //
 // Env overrides (when set and non-empty):
-//   - WEKNORA_AUTH_DEFAULT_TENANT_MODE ("create_personal"/"tenantless")
-//   - WEKNORA_AUTH_COMPLEX_PASSWORD_ENABLED (boolean)
-//   - WEKNORA_TENANT_SELF_SERVICE_CREATION_ENABLED (boolean)
-//   - WEKNORA_TENANT_ENABLE_RBAC      ("true"/"false", case-insensitive)
-//   - WEKNORA_TENANT_ENABLE_CROSS_TENANT_ACCESS ("true"/"false", case-insensitive).
+//   - GAMELIB_AUTH_DEFAULT_TENANT_MODE ("create_personal"/"tenantless")
+//   - GAMELIB_AUTH_COMPLEX_PASSWORD_ENABLED (boolean)
+//   - GAMELIB_TENANT_SELF_SERVICE_CREATION_ENABLED (boolean)
+//   - GAMELIB_TENANT_ENABLE_RBAC      ("true"/"false", case-insensitive)
+//   - GAMELIB_TENANT_ENABLE_CROSS_TENANT_ACCESS ("true"/"false", case-insensitive).
 //     Read explicitly because viper.AutomaticEnv has no SetEnvPrefix, so the
-//     WEKNORA_-prefixed var is not bound to the nested struct automatically.
-//   - WEKNORA_TENANT_MAX_OWNED_PER_USER (integer; <0 disables the cap,
+//     GAMELIB_-prefixed var is not bound to the nested struct automatically.
+//   - GAMELIB_TENANT_MAX_OWNED_PER_USER (integer; <0 disables the cap,
 //     0 falls back to the handler default, >0 enforces that exact cap).
 //     Unparseable / empty values are ignored so a stale shell variable
 //     can't silently disable the quota for a future deployment.
@@ -944,6 +995,17 @@ func applyAgentEnvOverrides(cfg *Config) {
 // (frontend hides the register entry) stay consistent — without needing
 // two parallel env vars.
 func applyAuthAndTenantDefaults(cfg *Config) {
+	defer func() {
+		cfg.Auth.RegistrationMode = AuthRegistrationModeInviteOnly
+		cfg.Auth.DefaultTenantMode = AuthDefaultTenantModeTenantless
+		on, off := true, false
+		cfg.Tenant.EnableRBAC = &on
+		cfg.Tenant.SelfServiceCreationEnabled = &off
+		if cfg.OIDCAuth != nil {
+			cfg.OIDCAuth.Enable = false
+		}
+	}()
+
 	if cfg.Auth == nil {
 		cfg.Auth = &AuthConfig{}
 	}
@@ -966,20 +1028,20 @@ func applyAuthAndTenantDefaults(cfg *Config) {
 		cfg.Auth.RegistrationMode = AuthRegistrationModeSelfServe
 	}
 
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_AUTH_COMPLEX_PASSWORD_ENABLED")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_AUTH_COMPLEX_PASSWORD_ENABLED")); value != "" {
 		if parsed, err := strconv.ParseBool(value); err == nil {
 			cfg.Auth.ComplexPasswordEnabled = parsed
 		}
 	}
 
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_AUTH_DEFAULT_TENANT_MODE")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_AUTH_DEFAULT_TENANT_MODE")); value != "" {
 		cfg.Auth.DefaultTenantMode = value
 	}
 	if strings.TrimSpace(cfg.Auth.DefaultTenantMode) == "" {
 		cfg.Auth.DefaultTenantMode = AuthDefaultTenantModeCreatePersonal
 	}
 
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_TENANT_ENABLE_RBAC")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_TENANT_ENABLE_RBAC")); value != "" {
 		v := strings.EqualFold(value, "true")
 		cfg.Tenant.EnableRBAC = &v
 	}
@@ -990,22 +1052,22 @@ func applyAuthAndTenantDefaults(cfg *Config) {
 		cfg.Tenant.EnableRBAC = &on
 	}
 
-	// WEKNORA_TENANT_ENABLE_CROSS_TENANT_ACCESS mirrors the RBAC switch above.
+	// GAMELIB_TENANT_ENABLE_CROSS_TENANT_ACCESS mirrors the RBAC switch above.
 	// It must be read explicitly: viper.AutomaticEnv has no SetEnvPrefix, so the
-	// WEKNORA_-prefixed env var is never bound to the nested struct field —
+	// GAMELIB_-prefixed env var is never bound to the nested struct field —
 	// without this block, only config.yaml's enable_cross_tenant_access takes
 	// effect and the documented env override is silently ignored. The default
 	// stays whatever config.yaml provides (false unless set there).
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_TENANT_ENABLE_CROSS_TENANT_ACCESS")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_TENANT_ENABLE_CROSS_TENANT_ACCESS")); value != "" {
 		cfg.Tenant.EnableCrossTenantAccess = strings.EqualFold(value, "true")
 	}
 
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_TENANT_SELF_SERVICE_CREATION_ENABLED")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_TENANT_SELF_SERVICE_CREATION_ENABLED")); value != "" {
 		if enabled, err := strconv.ParseBool(value); err == nil {
 			cfg.Tenant.SelfServiceCreationEnabled = &enabled
 		} else {
 			fmt.Printf(
-				"[config] WEKNORA_TENANT_SELF_SERVICE_CREATION_ENABLED=%q is not a boolean, ignoring\n",
+				"[config] GAMELIB_TENANT_SELF_SERVICE_CREATION_ENABLED=%q is not a boolean, ignoring\n",
 				value,
 			)
 		}
@@ -1015,12 +1077,12 @@ func applyAuthAndTenantDefaults(cfg *Config) {
 		cfg.Tenant.SelfServiceCreationEnabled = &on
 	}
 
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_TENANT_MAX_OWNED_PER_USER")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_TENANT_MAX_OWNED_PER_USER")); value != "" {
 		if n, err := strconv.Atoi(value); err == nil {
 			cfg.Tenant.MaxOwnedPerUser = n
 		} else {
 			fmt.Printf(
-				"[config] WEKNORA_TENANT_MAX_OWNED_PER_USER=%q is not an integer, ignoring\n",
+				"[config] GAMELIB_TENANT_MAX_OWNED_PER_USER=%q is not an integer, ignoring\n",
 				value,
 			)
 		}
@@ -1041,7 +1103,7 @@ func applyAuthAndTenantDefaults(cfg *Config) {
 // off-database.
 //
 // Env overrides (when set and parseable; out-of-range is ignored):
-//   - WEKNORA_AUDIT_RETENTION_DAYS (non-negative integer)
+//   - GAMELIB_AUDIT_RETENTION_DAYS (non-negative integer)
 func applyAuditDefaults(cfg *Config) {
 	// Section omitted entirely -> apply the default and no env wiring
 	// is needed for the most common path.
@@ -1052,7 +1114,7 @@ func applyAuditDefaults(cfg *Config) {
 	// Env override always wins, but only when explicitly set so a
 	// stale shell variable doesn't suddenly disable the purge for a
 	// future deployment that committed a real value.
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_AUDIT_RETENTION_DAYS")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("GAMELIB_AUDIT_RETENTION_DAYS")); value != "" {
 		if n, err := strconv.Atoi(value); err == nil && n >= 0 {
 			cfg.Audit.RetentionDays = n
 		}

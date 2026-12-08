@@ -7,7 +7,7 @@ import (
 	"encoding/base64"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 func TestEmbedSessionHandleSignVerify(t *testing.T) {
@@ -71,7 +71,7 @@ func TestIssueSessionTokenWithoutRedis(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
 	t.Setenv("SYSTEM_AES_KEY", "test-embed-signing-key-32-bytes!!!")
 	svc := &embedChannelService{redis: nil}
-	_, _, err := svc.IssueSessionToken(context.Background(), "channel-1")
+	_, _, err := svc.IssueSessionToken(context.Background(), "channel-1", "")
 	if err != ErrEmbedSessionUnavailable {
 		t.Fatalf("expected ErrEmbedSessionUnavailable, got %v", err)
 	}

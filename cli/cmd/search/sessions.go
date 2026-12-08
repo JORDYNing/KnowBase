@@ -3,18 +3,17 @@ package search
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	"github.com/Tencent/WeKnora/cli/internal/output"
-	"github.com/Tencent/WeKnora/cli/internal/text"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/output"
+	"github.com/JORDYNing/KnowBase/cli/internal/text"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // sessionsPageSize is the default --page-size on `search sessions`: how many
@@ -48,10 +47,12 @@ type SessionsSearchOptions struct {
 // Server has no session-search endpoint; CLI pages through and filters by
 // Title / Description client-side.
 type SessionsSearchService interface {
-	GetSessionsByTenant(ctx context.Context, page, pageSize int) ([]sdk.Session, int, error)
+	GetSessionsByTenant(
+		ctx context.Context, page, pageSize int, opts ...sdk.SessionListOptions,
+	) ([]sdk.Session, int, error)
 }
 
-// NewCmdSessions builds `weknora search sessions "<query>"`. Finds chat
+// NewCmdSessions builds `gamelib search sessions "<query>"`. Finds chat
 // sessions whose title or description contains the query.
 func NewCmdSessions(f *cmdutil.Factory) *cobra.Command {
 	opts := &SessionsSearchOptions{}
@@ -64,9 +65,9 @@ title or description contains the query (case-insensitive).
 By default, --all-pages=true walks every server page until --limit is
 reached or the tenant's sessions are exhausted. Pass --all-pages=false
 to stop after one page.`,
-		Example: `  weknora search sessions "onboarding"
-  weknora search sessions "Q3 review" --limit 3 --format json
-  weknora search sessions "Q3 review" --all-pages=false`,
+		Example: `  gamelib search sessions "onboarding"
+  gamelib search sessions "Q3 review" --limit 3 --format json
+  gamelib search sessions "Q3 review" --all-pages=false`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			opts.Query = strings.TrimSpace(args[0])
@@ -95,8 +96,9 @@ to stop after one page.`,
 	cmdutil.SetAgentHelp(cmd, cmdutil.AgentHelp{
 		UsedFor:       "Find chat sessions by title or description (client-side case-insensitive substring match). Results come with meta.count; use --limit to cap and --all-pages=false to stop after one page.",
 		RequiredFlags: []string{"<query> (positional)"},
-		Examples:      []string{`weknora search sessions "onboarding" --format json`},
-		Output:   "envelope.data is an array of Session objects with id, title, updated_at; meta.count is the returned count; meta.has_more=true if more matched than --limit",
+		Examples:      []string{`gamelib search sessions "onboarding" --format json`},
+		Output: "envelope.data is an array of Session objects with id, title, updated_at; " +
+			"meta.count is the returned count; meta.has_more=true if more matched than --limit",
 	})
 	return cmd
 }
@@ -137,7 +139,7 @@ func runSessionsSearch(ctx context.Context, opts *SessionsSearchOptions, fopts *
 		}
 	}
 done:
-	sortSessionsByRecency(matches)
+	// GetSessionsByTenant already orders by updated_at descending across pages.
 	truncated := opts.Limit > 0 && len(matches) > opts.Limit
 	if truncated {
 		matches = matches[:opts.Limit]
@@ -171,14 +173,4 @@ done:
 // lowercased by caller).
 func matchSession(s sdk.Session, needle string) bool {
 	return text.ContainsFold(needle, s.Title, s.Description)
-}
-
-// sortSessionsByRecency sorts in place by UpdatedAt desc. Server returns
-// strings; we compare lexically - RFC3339 timestamps sort correctly that
-// way, and a stable order is enough for output determinism even if a
-// non-conforming string slips through.
-func sortSessionsByRecency(items []sdk.Session) {
-	sort.SliceStable(items, func(i, j int) bool {
-		return items[i].UpdatedAt > items[j].UpdatedAt
-	})
 }

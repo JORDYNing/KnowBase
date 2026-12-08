@@ -11,16 +11,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/agent"
-	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/api/openaicompletions"
-	"github.com/Tencent/WeKnora/internal/stream"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/agent"
+	agenttools "github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/api/openaicompletions"
+	"github.com/JORDYNing/KnowBase/internal/stream"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -124,7 +124,7 @@ func runSteerOrderIntegration(t *testing.T, failFirst bool) {
 	t.Setenv("SSRF_WHITELIST", "127.0.0.1")
 	db, sessionID := steerOrderDatabase(t, failFirst)
 	msgs := &recoveringSteerMessages{MessageService: service.NewMessageService(
-		repository.NewMessageRepository(db), repository.NewSessionRepository(db), nil, nil, nil, nil, nil), db: db}
+		repository.NewMessageRepository(db), repository.NewSessionRepository(db), nil, nil, nil, nil, nil, nil), db: db}
 	tenantCtx := context.WithValue(t.Context(), types.TenantIDContextKey, uint64(1))
 	ctx, cancel := context.WithTimeout(tenantCtx, 10*time.Second)
 	defer cancel()

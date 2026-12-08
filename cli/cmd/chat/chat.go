@@ -1,4 +1,4 @@
-// Package chat implements `weknora chat <text>` - the streaming RAG answer
+// Package chat implements `gamelib chat <text>` - the streaming RAG answer
 // entry point.
 //
 // Three output modes share a single SDK call:
@@ -28,11 +28,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	"github.com/Tencent/WeKnora/cli/internal/output"
-	"github.com/Tencent/WeKnora/cli/internal/sse"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/output"
+	"github.com/JORDYNing/KnowBase/cli/internal/sse"
+	"github.com/JORDYNing/KnowBase/cli/internal/text"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // chatFields enumerates the fields surfaced for `--jq` projection discovery
@@ -45,6 +46,7 @@ var chatFields = []string{
 }
 
 type Options struct {
+	ModelID   string
 	Query     string
 	KBID      string
 	SessionID string
@@ -64,13 +66,13 @@ type ChatService interface {
 	KnowledgeQAStream(ctx context.Context, sessionID string, req *sdk.KnowledgeQARequest, cb func(*sdk.StreamResponse) error, opts ...sdk.ResourceURLOptions) error
 }
 
-// NewCmd builds `weknora chat <text>`.
+// NewCmd builds `gamelib chat <text>`.
 func NewCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &Options{}
 	cmd := &cobra.Command{
 		Use:   `chat "<text>"`,
 		Short: "Ask a streaming RAG question against a knowledge base",
-		Long: `Send a query to the WeKnora knowledge-chat endpoint and stream the
+		Long: `Send a query to the Gamelib knowledge-chat endpoint and stream the
 answer back. By default a fresh session is created on first invocation; pass
 --session to continue an existing conversation.
 
@@ -83,9 +85,9 @@ Modes:
 Pass --reference to include bounded kb_id/chunk_id reference indexes. Pass
 --verbose to include reasoning, tool activity, and lifecycle frames. Combine
 both flags for the complete projected stream.`,
-		Example: `  weknora chat "What is RRF?" --kb a32a63ff-fb36-4874-bcaa-30f48570a694
-  weknora chat "Summarise this design doc" --kb my-kb --format json
-  weknora chat "Continue?" --session sess_abc`,
+		Example: `  gamelib chat "What is RRF?" --kb a32a63ff-fb36-4874-bcaa-30f48570a694
+  gamelib chat "Summarise this design doc" --kb my-kb --format json
+  gamelib chat "Continue?" --session sess_abc`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			opts.Query = strings.TrimSpace(args[0])
@@ -110,6 +112,7 @@ both flags for the complete projected stream.`,
 		},
 	}
 	cmdutil.AddKBFlag(cmd)
+	cmd.Flags().StringVar(&opts.ModelID, "model-id", "", "Chat model ID for this question (overrides the default)")
 	cmd.Flags().StringVar(&opts.SessionID, "session", "", "Continue an existing chat session (skip auto-create)")
 	cmd.Flags().BoolVar(&opts.Reference, "reference", false, "Include indexed references in JSON/text output")
 	cmd.Flags().BoolVar(&opts.Verbose, "verbose", false, "Include reasoning, tools, and lifecycle events in JSON/text output")
@@ -118,8 +121,8 @@ both flags for the complete projected stream.`,
 		UsedFor:       "Ask a RAG question against a knowledge base. Default JSON returns a bounded answer-event projection. --reference adds indexed citations; --verbose adds reasoning, tools, and lifecycle events. --format ndjson streams raw SDK events; --format text renders the selected events live.",
 		RequiredFlags: []string{"<text> (positional)", "--kb"},
 		Examples: []string{
-			`weknora chat "What is RRF?" --kb kb_abc`,
-			`weknora chat "What is RRF?" --kb kb_abc --jq '[.data.events[].content] | join("")'`,
+			`gamelib chat "What is RRF?" --kb kb_abc`,
+			`gamelib chat "What is RRF?" --kb kb_abc --jq '[.data.events[].content] | join("")'`,
 		},
 		Output: "Default --format json: {ok,data:{events:[answer...],session_id,kb_id,query}}. --reference adds kb_id/chunk_id reference events; --verbose adds execution events. --format ndjson remains raw.",
 	})
@@ -146,7 +149,7 @@ func runChat(ctx context.Context, opts *Options, fopts *cmdutil.FormatOptions, s
 	sessionID := opts.SessionID
 	autoCreated := false
 	if sessionID == "" {
-		sess, err := svc.CreateSession(ctx, &sdk.CreateSessionRequest{Title: "weknora chat"})
+		sess, err := svc.CreateSession(ctx, &sdk.CreateSessionRequest{Title: text.OneLine(60, opts.Query)})
 		if err != nil {
 			// Ctrl-C during session creation: classify as cancelled so the
 			// hint nudges the user toward retry-with-signal-clean, not
@@ -205,6 +208,7 @@ func runChatNDJSON(ctx context.Context, opts *Options, sessionID string, svc Cha
 	req := &sdk.KnowledgeQARequest{
 		Query:            opts.Query,
 		KnowledgeBaseIDs: []string{opts.KBID},
+		SummaryModelID:   opts.ModelID,
 		AgentEnabled:     false,
 		WebSearchEnabled: false,
 		Channel:          "api",
@@ -229,6 +233,7 @@ func runChatText(ctx context.Context, opts *Options, sessionID string, autoCreat
 	req := &sdk.KnowledgeQARequest{
 		Query:            opts.Query,
 		KnowledgeBaseIDs: []string{opts.KBID},
+		SummaryModelID:   opts.ModelID,
 		AgentEnabled:     false,
 		WebSearchEnabled: false,
 		Channel:          "api",
@@ -286,6 +291,7 @@ func runChatJSON(ctx context.Context, opts *Options, fopts *cmdutil.FormatOption
 	req := &sdk.KnowledgeQARequest{
 		Query:            opts.Query,
 		KnowledgeBaseIDs: []string{opts.KBID},
+		SummaryModelID:   opts.ModelID,
 		AgentEnabled:     false,
 		WebSearchEnabled: false,
 		Channel:          "api",

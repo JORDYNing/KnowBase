@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 var dataSchemaTool = BaseTool{
@@ -19,7 +19,7 @@ var dataSchemaTool = BaseTool{
 }
 
 type DataSchemaInput struct {
-	KnowledgeID string `json:"knowledge_id" jsonschema:"short dN document ID to query"`
+	KnowledgeID string `json:"knowledge_id" jsonschema:"doc://N document handle to query"`
 }
 
 type DataSchemaTool struct {
@@ -62,7 +62,7 @@ func (t *DataSchemaTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 		}, err
 	}
 
-	// Get knowledge to get TenantID (use IDOnly to support cross-tenant shared KB)
+	// Resolve the persisted document and enforce the admitted search-target scope.
 	var knowledge *types.Knowledge
 	var err error
 	if t.scopeEnforced {

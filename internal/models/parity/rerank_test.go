@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/models"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/providers"
-	"github.com/Tencent/WeKnora/internal/models/rerank"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/providers"
+	"github.com/JORDYNing/KnowBase/internal/models/rerank"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -71,7 +71,6 @@ func TestRerankProtocolAssignment(t *testing.T) {
 		"qianfan":         api.RerankCohere,
 		"gpustack":        api.RerankCohere,
 		"generic":         api.RerankCohere,
-		"weknoracloud":    api.RerankCohere,
 		"novita":          api.RerankCohere,
 		"openrouter":      api.RerankCohere,
 		"litellm":         api.RerankCohere,
@@ -208,23 +207,9 @@ func TestNvidiaRerankScoresAreComparable(t *testing.T) {
 }
 
 // TestSignedRerankVendorRequiresItsIdentityPair keeps the pre-catalog
-// contract: WeKnora Cloud rerank is signed with an AppID / AppSecret pair, and
+// contract: provider-specific APIs rerank is signed with an AppID / AppSecret pair, and
 // a row without one must fail at construction rather than send unsigned
 // requests that the far end rejects with something less readable.
-func TestSignedRerankVendorRequiresItsIdentityPair(t *testing.T) {
-	_, err := rerank.NewReranker(&rerank.RerankerConfig{
-		Provider: "weknoracloud", ModelName: "rerank",
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "AppID")
-
-	_, err = rerank.NewReranker(&rerank.RerankerConfig{
-		Provider: "weknoracloud", ModelName: "rerank", AppID: "app",
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "AppSecret")
-}
-
 // TestTruncatePromptTokensOnlyReachesVLLMClassVendors pins the gate on the
 // vLLM extension restored from the pre-catalog client. It is opt-in per row,
 // but the row can only opt into it on a runtime that implements it: no
@@ -244,7 +229,7 @@ func TestTruncatePromptTokensOnlyReachesVLLMClassVendors(t *testing.T) {
 		})
 	}
 
-	for _, id := range []string{"jina", "zhipu", "siliconflow", "qianfan", "weknoracloud", "aliyun", "nvidia"} {
+	for _, id := range []string{"jina", "zhipu", "siliconflow", "qianfan", "aliyun", "nvidia"} {
 		t.Run(id+" rejects it", func(t *testing.T) {
 			_, err := modelruntime.Resolve(modelruntime.Ref{
 				Provider: id, Model: "m", ModelType: types.ModelTypeRerank, Extra: optIn,
@@ -305,26 +290,9 @@ func TestRerankCeilingsAreTheDocumentedOnes(t *testing.T) {
 	}
 }
 
-// TestWeKnoraCloudRerankKeepsItsDeadline pins the one rerank vendor that has
+// RemovedRerankDeadline pins the one rerank vendor that has
 // ever had a client-level timeout. Without it a hung endpoint holds the
 // retrieval stage open for as long as the caller's context allows.
-func TestWeKnoraCloudRerankKeepsItsDeadline(t *testing.T) {
-	resolved, err := modelruntime.Resolve(modelruntime.Ref{
-		Provider: "weknoracloud", Model: "rerank", ModelType: types.ModelTypeRerank,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, 60, resolved.Rerank.RequestTimeout)
-
-	// Everyone else has always run without one and relies on the caller.
-	for _, id := range []string{"zhipu", "jina", "siliconflow", "aliyun", "nvidia", "generic"} {
-		other, err := modelruntime.Resolve(modelruntime.Ref{
-			Provider: id, Model: "m", ModelType: types.ModelTypeRerank,
-		})
-		require.NoError(t, err)
-		assert.Zero(t, other.Rerank.RequestTimeout, "%s did not have a client deadline before", id)
-	}
-}
-
 // TestTruncatePromptTokensIsReachableFromTheEditor closes the loop between the
 // vendor accepting the extension and an operator being able to turn it on.
 // Before the catalog it was readable from extra_config but had no input in the
@@ -441,13 +409,13 @@ func TestGatewayRerankEndpoints(t *testing.T) {
 
 // TestScoreScaleIsOverridablePerRow covers the gateways, where the vendor
 // cannot know the answer: GPUStack and a generic endpoint serve whatever
-// reranker was deployed behind them, and the two families disagree — BGE
-// answers a 0..1 probability, Qwen3-Reranker an unbounded score. Converting a
+// reranker was deployed behind them. Its serving configuration determines
+// whether the endpoint returns raw logits or probabilities. Converting a
 // probability as if it were a logit squeezes every score into [0.5, 0.73],
 // which makes a relevance threshold meaningless, so the operator needs a way
 // to say which one is actually there.
 func TestScoreScaleIsOverridablePerRow(t *testing.T) {
-	for _, id := range []string{"gpustack", "generic"} {
+	for _, id := range []string{"gpustack", "generic", "litellm"} {
 		t.Run(id, func(t *testing.T) {
 			base := "http://127.0.0.1:9/v1"
 			overridden, err := modelruntime.Resolve(modelruntime.Ref{

@@ -7,9 +7,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // CheckResult is the deep-verification response for `kb check <id>`.
@@ -24,6 +24,7 @@ type CheckResult struct {
 	// an unconfigured KB is not reported as silently healthy.
 	RetrievalReady  bool  `json:"retrieval_ready"`
 	KnowledgeCount  int64 `json:"knowledge_count,omitempty"`
+	kbType          string
 	ChunkCount      int64 `json:"chunk_count,omitempty"`
 	IsProcessing    bool  `json:"is_processing,omitempty"`
 	ProcessingCount int64 `json:"processing_count,omitempty"`
@@ -41,7 +42,7 @@ var kbCheckFields = []string{
 	"is_processing", "processing_count", "failed_count",
 }
 
-// NewCmdCheck builds `weknora kb check <id>`.
+// NewCmdCheck builds `gamelib kb check <id>`.
 func NewCmdCheck(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check <kb-id>",
@@ -52,11 +53,11 @@ Performs 1 + N HTTP calls:
   1   GET /kb/{id} — reachable + counts + processing state
   N   page-walk doc list with parse_status=failed — failed_count
 
-Use 'weknora kb status <id>' for a fast read-only health snapshot
+Use 'gamelib kb status <id>' for a fast read-only health snapshot
 (1 HTTP call, no failed_count). Use 'kb check' when you need
 verification including failed-doc aggregation.`,
-		Example: `  weknora kb check kb_abc
-  weknora kb check kb_abc --format json`,
+		Example: `  gamelib kb check kb_abc
+  gamelib kb check kb_abc --format json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			fopts, err := cmdutil.CheckFormatFlag(c)
@@ -79,7 +80,7 @@ verification including failed-doc aggregation.`,
 	cmdutil.SetAgentHelp(cmd, cmdutil.AgentHelp{
 		UsedFor:       "verify a knowledge base end-to-end: status plus failed-doc aggregation",
 		RequiredFlags: []string{"<kb-id> (positional)"},
-		Examples:      []string{"weknora kb check kb_abc"},
+		Examples:      []string{"gamelib kb check kb_abc"},
 		Output:        "envelope.data is {id, reachable, retrieval_ready, failed_count, ...}; retrieval_ready=false means no embedding model is bound (run `kb config set`); deeper than `kb status`",
 	})
 	return cmd
@@ -98,6 +99,7 @@ func runCheck(ctx context.Context, svc CheckService, id string) (*CheckResult, e
 		Reachable:       true,
 		RetrievalReady:  kb.EmbeddingModelID != "",
 		KnowledgeCount:  kb.KnowledgeCount,
+		kbType:          kb.Type,
 		ChunkCount:      kb.ChunkCount,
 		IsProcessing:    kb.IsProcessing,
 		ProcessingCount: kb.ProcessingCount,
@@ -151,7 +153,9 @@ func writeCheckText(w io.Writer, res *CheckResult) error {
 	}
 	fmt.Fprintf(w, "Retrieval:    %v%s\n", res.RetrievalReady, retrievalHint(res.RetrievalReady))
 	fmt.Fprintf(w, "Knowledge:    %d\n", res.KnowledgeCount)
-	fmt.Fprintf(w, "Chunks:       %d\n", res.ChunkCount)
+	if err := writeChunkCount(w, res.kbType, res.ChunkCount); err != nil {
+		return err
+	}
 	fmt.Fprintf(w, "Processing:   %v (%d active)\n", res.IsProcessing, res.ProcessingCount)
 	fmt.Fprintf(w, "Failed:       %d\n", res.FailedCount)
 	return nil

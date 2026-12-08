@@ -1,27 +1,29 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/handler/dto"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/models/embedding"
-	"github.com/Tencent/WeKnora/internal/models/imageprep"
-	"github.com/Tencent/WeKnora/internal/models/rerank"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/handler/dto"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/models/embedding"
+	"github.com/JORDYNing/KnowBase/internal/models/imageprep"
+	"github.com/JORDYNing/KnowBase/internal/models/rerank"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/gin-gonic/gin"
 )
 
@@ -63,7 +65,7 @@ type CreateModelRequest struct {
 // @Accept       json
 // @Produce      json
 // @Param        request  body      CreateModelRequest  true  "模型信息"
-// @Success      201      {object}  map[string]interface{}  "创建的模型"
+// @Success      201      {object}  handler.DataResponse{data=dto.ModelResponse}  "创建的模型"
 // @Failure      400      {object}  errors.AppError         "请求参数错误"
 // @Security     Bearer
 // @Security     ApiKeyAuth
@@ -135,7 +137,8 @@ func (h *ModelHandler) CreateModel(c *gin.Context) {
 // name is client-supplied. The model name and credentials come from the
 // stored source row.
 type CopyModelRequest struct {
-	DisplayName string `json:"display_name" binding:"required"`
+	// Display name of the new copy; the upstream model identifier stays unchanged.
+	DisplayName string `json:"display_name" binding:"required" extensions:"x-agent"`
 }
 
 // CopyModel godoc
@@ -144,13 +147,15 @@ type CopyModelRequest struct {
 // @Tags         模型管理
 // @Accept       json
 // @Produce      json
-// @Param        id       path      string           true  "源模型ID"
+// @Param        id       path      string           true  "源模型ID" extensions(x-agent=model_id)
 // @Param        request  body      CopyModelRequest true  "副本展示名"
-// @Success      201      {object}  map[string]interface{}  "复制的模型"
+// @Success      201      {object}  handler.DataResponse{data=dto.ModelResponse}  "复制的模型"
 // @Failure      400      {object}  errors.AppError         "请求参数错误"
 // @Failure      404      {object}  errors.AppError         "模型不存在"
 // @Security     Bearer
 // @Security     ApiKeyAuth
+// @x-agent {"id":"model.copy","risk":"write","role":"admin","target":"model.get","label":"name"}
+// @x-agent-hint "Copies a workspace-owned model configuration under a required new display_name. Choose model_id from model.list; builtin models cannot be copied. The upstream model name, connection parameters and saved credentials are copied on the backend; never request or resend credentials. The copy is not the default and does not change agent or knowledge base bindings. Active local models are reused without downloading again; copying an unfinished or failed local model starts a background download, so read the returned model_id with model.get until its status is active or download_failed."
 // @Router       /models/{id}/copy [post]
 func (h *ModelHandler) CopyModel(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -207,11 +212,12 @@ func (h *ModelHandler) CopyModel(c *gin.Context) {
 // @Tags         模型管理
 // @Accept       json
 // @Produce      json
-// @Param        id   path      string  true  "模型ID"
-// @Success      200  {object}  map[string]interface{}  "模型详情"
+// @Param        id   path      string  true  "模型ID"  extensions(x-agent=model_id)
+// @Success      200  {object}  handler.DataResponse{data=dto.ModelResponse}  "模型详情"
 // @Failure      404  {object}  errors.AppError         "模型不存在"
 // @Security     Bearer
 // @Security     ApiKeyAuth
+// @x-agent      {"id":"model.get","risk":"read"}
 // @Router       /models/{id} [get]
 func (h *ModelHandler) GetModel(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -252,10 +258,12 @@ func (h *ModelHandler) GetModel(c *gin.Context) {
 // @Tags         模型管理
 // @Accept       json
 // @Produce      json
-// @Success      200  {object}  map[string]interface{}  "模型列表"
+// @Success      200  {object}  handler.DataResponse{data=[]dto.ModelResponse}  "模型列表"
 // @Failure      400  {object}  errors.AppError         "请求参数错误"
 // @Security     Bearer
 // @Security     ApiKeyAuth
+// @x-agent      {"id":"model.list","risk":"read","max_items":200}
+// @x-agent-hint "Lists the workspace's models by name, type and provider. An agent's chat model must be of type KnowledgeQA. base_url is shown only to users who may manage integrations and is empty for builtin models; keys are never shown. The provider is an id for model.get_provider."
 // @Router       /models [get]
 func (h *ModelHandler) ListModels(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -356,7 +364,15 @@ func redactedDebugConfig(config map[string]string) map[string]string {
 	return out
 }
 
-func modelDebugRequestPreview(model *types.Model, input string, documents []string, opts ModelDebugOptions, fileName string, fileSize int64) gin.H {
+func modelDebugRequestPreview(
+	ctx context.Context,
+	model *types.Model,
+	input string,
+	documents []string,
+	opts ModelDebugOptions,
+	fileName string,
+	fileSize int64,
+) gin.H {
 	preview := gin.H{
 		"model_id":   model.ID,
 		"model_name": model.Name,
@@ -372,15 +388,17 @@ func modelDebugRequestPreview(model *types.Model, input string, documents []stri
 	if fileName != "" {
 		preview["file"] = gin.H{"name": fileName, "size": fileSize}
 	}
-	if model.Parameters.ExtraConfig != nil {
-		preview["model_extra_config"] = redactedDebugConfig(model.Parameters.ExtraConfig)
-	}
-	if len(model.Parameters.CustomHeaders) > 0 {
-		headerNames := make([]string, 0, len(model.Parameters.CustomHeaders))
-		for name := range model.Parameters.CustomHeaders {
-			headerNames = append(headerNames, name)
+	if !model.IsBuiltin || types.IsSystemAdminFromContext(ctx) {
+		if model.Parameters.ExtraConfig != nil {
+			preview["model_extra_config"] = redactedDebugConfig(model.Parameters.ExtraConfig)
 		}
-		preview["custom_header_names"] = headerNames
+		if len(model.Parameters.CustomHeaders) > 0 {
+			headerNames := make([]string, 0, len(model.Parameters.CustomHeaders))
+			for name := range model.Parameters.CustomHeaders {
+				headerNames = append(headerNames, name)
+			}
+			preview["custom_header_names"] = headerNames
+		}
 	}
 	return preview
 }
@@ -543,7 +561,7 @@ func (h *ModelHandler) DebugModel(c *gin.Context) {
 		}
 	}
 
-	requestPreview := modelDebugRequestPreview(model, input, documents, opts, fileName, fileSize)
+	requestPreview := modelDebugRequestPreview(ctx, model, input, documents, opts, fileName, fileSize)
 	observations := gin.H{}
 
 	switch model.Type {
@@ -741,7 +759,7 @@ type UpdateModelRequest struct {
 // @Produce      json
 // @Param        id       path      string              true  "模型ID"
 // @Param        request  body      UpdateModelRequest  true  "更新信息"
-// @Success      200      {object}  map[string]interface{}  "更新后的模型"
+// @Success      200      {object}  handler.DataResponse{data=dto.ModelResponse}  "更新后的模型"
 // @Failure      404      {object}  errors.AppError         "模型不存在"
 // @Security     Bearer
 // @Security     ApiKeyAuth
@@ -802,7 +820,7 @@ func (h *ModelHandler) UpdateModel(c *gin.Context) {
 	if effectiveType == "" {
 		effectiveType = model.Type
 	}
-	if err := validateCatalogParameters(effectiveName, effectiveType, &req.Parameters); err != nil {
+	if err := validateCatalogParametersForUpdate(effectiveName, effectiveType, &req.Parameters, model.Parameters.Provider); err != nil {
 		_ = c.Error(errors.NewBadRequestError(err.Error()))
 		return
 	}
@@ -845,8 +863,12 @@ func (h *ModelHandler) UpdateModel(c *gin.Context) {
 	)
 	model.Parameters = newParams
 
-	model.Source = req.Source
-	model.Type = req.Type
+	// SDK updates omit source and type. Keep the stored source and persist
+	// the effective type used for parameter validation when they are absent.
+	if req.Source != "" {
+		model.Source = req.Source
+	}
+	model.Type = effectiveType
 
 	logger.Infof(ctx, "Updating model, ID: %s, Name: %s", id, model.Name)
 	if err := h.service.UpdateModel(ctx, model); err != nil {
@@ -867,18 +889,93 @@ func (h *ModelHandler) UpdateModel(c *gin.Context) {
 	})
 }
 
+// PatchModelRequest is the body of PATCH /models/{id}.
+type PatchModelRequest struct {
+	// 新的显示名称，空字符串表示改回使用模型名
+	DisplayName *string `json:"display_name" extensions:"x-agent"`
+	// 新的描述
+	Description *string `json:"description" extensions:"x-agent"`
+}
+
+// PatchModel godoc
+// @Summary      修改模型显示信息
+// @Description  只修改显示名称和描述；接入配置与凭据保持不变。
+// @Tags         模型管理
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string             true  "模型ID"  extensions(x-agent=model_id)
+// @Param        request  body      PatchModelRequest  true  "要修改的字段"
+// @Success      200      {object}  handler.DataResponse{data=dto.ModelResponse}  "更新后的模型"
+// @Failure      400      {object}  errors.AppError         "请求参数错误"
+// @Failure      403      {object}  errors.AppError         "内置模型只能由系统管理员修改"
+// @Failure      404      {object}  errors.AppError         "模型不存在"
+// @Security     Bearer
+// @Security     ApiKeyAuth
+// @x-agent      {"id":"model.update","risk":"write","role":"admin","target":"model.get","label":"name"}
+// @x-agent-hint "Renames a model for display or changes its description; its endpoint, key and settings stay as they are. To change those, give the user open_page with model_id."
+// @Router       /models/{id} [patch]
+func (h *ModelHandler) PatchModel(c *gin.Context) {
+	ctx := c.Request.Context()
+	id := secutils.SanitizeForLog(c.Param("id"))
+	if id == "" {
+		_ = c.Error(errors.NewBadRequestError("Model ID cannot be empty"))
+		return
+	}
+	var req PatchModelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(errors.NewBadRequestError(err.Error()))
+		return
+	}
+	if req.DisplayName == nil && req.Description == nil {
+		_ = c.Error(errors.NewBadRequestError("display_name or description is required"))
+		return
+	}
+
+	model, err := h.service.GetModelByID(ctx, id)
+	if err != nil {
+		if err == service.ErrModelNotFound {
+			_ = c.Error(errors.NewNotFoundError("Model not found"))
+			return
+		}
+		logger.ErrorWithFields(ctx, err, nil)
+		_ = c.Error(errors.NewInternalServerError(err.Error()))
+		return
+	}
+	if req.DisplayName != nil {
+		model.DisplayName = secutils.SanitizeForLog(strings.TrimSpace(*req.DisplayName))
+	}
+	if req.Description != nil {
+		model.Description = *req.Description
+	}
+	if err := h.service.UpdateModel(ctx, model); err != nil {
+		if appErr, ok := errors.IsAppError(err); ok {
+			_ = c.Error(appErr)
+			return
+		}
+		logger.ErrorWithFields(ctx, err, nil)
+		_ = c.Error(errors.NewInternalServerError(err.Error()))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    dto.NewModelResponse(ctx, model),
+	})
+}
+
 // DeleteModel godoc
 // @Summary      删除模型
 // @Description  删除指定的模型
 // @Tags         模型管理
 // @Accept       json
 // @Produce      json
-// @Param        id   path      string  true  "模型ID"
-// @Success      200  {object}  map[string]interface{}  "删除成功"
+// @Param        id   path      string  true  "模型ID"  extensions(x-agent=model_id)
+// @Success      200  {object}  handler.MessageResponse  "删除成功"
 // @Failure      400  {object}  errors.AppError         "模型仍被知识库、智能体或长期记忆引用"
 // @Failure      404  {object}  errors.AppError         "模型不存在"
 // @Security     Bearer
 // @Security     ApiKeyAuth
+// @x-agent      {"id":"model.delete","risk":"destructive","role":"admin","target":"model.get","label":"name"}
+// @x-agent-hint "Deletes a model with its saved key. Refused while a knowledge base, agent or long-term memory still uses it; the error names them, so tell the user what to switch first. Cannot be undone."
 // @Router       /models/{id} [delete]
 func (h *ModelHandler) DeleteModel(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -921,4 +1018,16 @@ func (h *ModelHandler) DeleteModel(c *gin.Context) {
 // call. Every model type is checked; see modelruntime.ValidateRow.
 func validateCatalogParameters(name string, modelType types.ModelType, params *types.ModelParameters) error {
 	return modelruntime.ValidateRow(name, modelType, params)
+}
+
+// An existing retired integration may still be renamed or inspected. The same
+// unavailable provider can remain stored, but a new unknown provider is rejected.
+func validateCatalogParametersForUpdate(name string, modelType types.ModelType, params *types.ModelParameters, storedProvider string) error {
+	err := validateCatalogParameters(name, modelType, params)
+	var unavailable *modelruntime.ProviderUnavailableError
+	if stderrors.As(err, &unavailable) && strings.TrimSpace(storedProvider) != "" &&
+		strings.EqualFold(strings.TrimSpace(storedProvider), strings.TrimSpace(params.Provider)) {
+		return nil
+	}
+	return err
 }

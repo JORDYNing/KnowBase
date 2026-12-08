@@ -8,11 +8,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/config"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // frontendBaseURLFor returns the externally-visible SPA origin used to
@@ -63,7 +63,7 @@ type createInviteLinkRequest struct {
 // @Produce      json
 // @Param        id       path  string                   true  "空间 ID"
 // @Param        request  body  createInviteLinkRequest  true  "共享链接配置"
-// @Success      201  {object}  map[string]interface{}
+// @Success      201  {object}  handler.DataResponse{data=types.TenantInvitationResponse}
 // @Security     Bearer
 // @Router       /tenants/{id}/invite-links [post]
 func (h *TenantInvitationHandler) CreateInviteLink(c *gin.Context) {

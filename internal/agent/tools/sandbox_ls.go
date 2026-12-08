@@ -11,7 +11,7 @@
 //     arbitrary session ID.
 //   - Paths are inside the current session's sandbox. Relative paths resolve
 //     from the workspace root. Omitting `path` lists the layout default
-//     (remote: `$WEKNORA_SKILL_OUTPUT_DIR` / `/workspace/output`; host: the
+//     (remote: `$GAMELIB_SKILL_OUTPUT_DIR` / `/workspace/output`; host: the
 //     workspace root).
 //   - Read-only: this tool never creates, modifies or deletes anything
 //     inside the sandbox. Model-authored files go through write_sandbox_file.
@@ -29,10 +29,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // SandboxFileSource is the narrow, tool-facing subset of a session-aware
@@ -273,7 +273,7 @@ func formatSandboxModTime(t time.Time) string {
 
 // resolveSessionID pulls the session ID out of the tool exec context (set
 // by the agent engine per tool call) with a fallback to the ambient
-// context helper used elsewhere in WeKnora.
+// context helper used elsewhere in Gamelib.
 func resolveSessionID(ctx context.Context) string {
 	if meta, ok := ToolExecFromContext(ctx); ok && meta != nil && meta.SessionID != "" {
 		return meta.SessionID

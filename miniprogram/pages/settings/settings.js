@@ -25,7 +25,7 @@ Page({
     settingsTitle: "连接 Gamelib",
     settingsSubtitle: "填写 Gamelib API 地址与租户 API Key。",
     apiBaseUrlLabel: "API 地址",
-    apiBaseUrlPlaceholder: "https://your-weknora.example.com",
+    apiBaseUrlPlaceholder: "https://your-gamelib.example.com",
     apiKeyLabel: "API Key",
     apiKeyPlaceholder: "sk-...",
     languageLabel: "界面语言",

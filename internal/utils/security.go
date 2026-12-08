@@ -22,7 +22,7 @@ import (
 
 	"golang.org/x/net/http/httpproxy"
 
-	"github.com/Tencent/WeKnora/internal/ipclass"
+	"github.com/JORDYNing/KnowBase/internal/ipclass"
 )
 
 // XSS 防护相关正则表达式
@@ -57,6 +57,15 @@ func SanitizeHTML(input string) string {
 	// 检查输入长度
 	if len(input) > 10000 {
 		input = input[:10000]
+		// 回退到最后一个完整的 rune 边界，避免在多字节字符中间截断，
+		// 否则会返回非法的 UTF-8 字符串。
+		for len(input) > 0 {
+			if r, size := utf8.DecodeLastRuneInString(input); r == utf8.RuneError && size == 1 {
+				input = input[:len(input)-1]
+				continue
+			}
+			break
+		}
 	}
 
 	// 检查是否包含潜在的 XSS 攻击
@@ -398,6 +407,16 @@ func isSSRFSafeURL(rawURL string) (bool, string) {
 		return false, "IP-like hostname format is not allowed"
 	}
 
+	// Check for suspicious port numbers before resolving the host. The port
+	// rule does not depend on the DNS answer, so a blocked port has to be
+	// reported the same way whether or not the hostname resolves: otherwise a
+	// proxied or intercepted resolver turns this verdict into a DNS failure
+	// (or a restricted-IP verdict) and the caller loses the actionable reason.
+	port := parsed.Port()
+	if restrictedPorts[port] {
+		return false, fmt.Sprintf("port %s is blocked for security reasons", port)
+	}
+
 	// Perform DNS resolution to check the resolved IP
 	// This prevents DNS rebinding attacks where a domain resolves to internal IPs
 	ips, err := net.LookupIP(hostname)
@@ -410,12 +429,6 @@ func isSSRFSafeURL(rawURL string) (bool, string) {
 		if restricted, reason := isRestrictedIP(resolvedIP); restricted {
 			return false, fmt.Sprintf("hostname %s resolves to restricted IP %s: %s", hostname, resolvedIP.String(), reason)
 		}
-	}
-
-	// Check for suspicious port numbers
-	port := parsed.Port()
-	if restrictedPorts[port] {
-		return false, fmt.Sprintf("port %s is blocked for security reasons", port)
 	}
 
 	return true, ""
@@ -833,7 +846,7 @@ func SSRFSafeGRPCDialer(ctx context.Context, addr string) (net.Conn, error) {
 // if a dial takes longer than this, the remote service is effectively
 // unavailable and the caller (e.g. the VLM/LLM client) can surface the error
 // immediately instead of letting the UI show a misleading "thinking" state.
-// Defaults to 5s and is tuned via WEKNORA_OUTBOUND_DIAL_TIMEOUT in
+// Defaults to 5s and is tuned via GAMELIB_OUTBOUND_DIAL_TIMEOUT in
 // config.LoadConfig. Stored as nanoseconds so it can be swapped atomically.
 var outboundDialTimeoutNanos atomic.Int64
 

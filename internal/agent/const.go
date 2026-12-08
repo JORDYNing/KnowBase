@@ -11,10 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/agent/compaction"
-	"github.com/Tencent/WeKnora/internal/browserskill"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/agent/compaction"
+	agenttools "github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/browserskill"
+	webfetch "github.com/JORDYNing/KnowBase/internal/infrastructure/web_fetch"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/google/uuid"
 )
 
@@ -31,17 +33,27 @@ const (
 	// a round that streams a whole file body inside a write_sandbox_file call
 	// runs for minutes while emitting continuously, and killing it on elapsed
 	// time throws away the half-assembled call. The overall ceiling belongs to
-	// the provider transport (WEKNORA_LLM_STREAM_TIMEOUT_SECONDS).
+	// the provider transport (GAMELIB_LLM_STREAM_TIMEOUT_SECONDS).
 	// Can be overridden via AgentConfig.LLMCallTimeout.
 	defaultLLMStallTimeout = 120 * time.Second
 
 	// defaultToolExecTimeout is the default maximum time for a single tool execution.
-	// Prevents long-running tools (web_fetch, database_query) from hanging indefinitely.
+	// Prevents long-running tools (for example database_query) from hanging indefinitely.
 	defaultToolExecTimeout = 60 * time.Second
 	// shellExecToolTimeout is slightly longer than shell_exec's own hard
 	// 600-second command timeout so the tool can return a structured timeout
 	// result instead of being cancelled first by the generic agent wrapper.
 	shellExecToolTimeout = 10*time.Minute + 5*time.Second
+	// The importer owns a 150-second budget (including caption fetching and
+	// persistence). Let it return its result before the Agent wrapper expires.
+	youtubeImportToolTimeout = 30*time.Minute + 155*time.Second
+	// webFetchToolSlack is how much longer the agent wrapper waits than the
+	// shared page-fetch budget. Same 5s headroom as shell_exec, so web_fetch can
+	// return its own timeout result instead of being cancelled first.
+	webFetchToolSlack = 5 * time.Second
+	// workWaitToolSlack is added to work_wait's own wait so the final detailed
+	// read still fits after the wait elapses (D3).
+	workWaitToolSlack = 30 * time.Second
 
 	// maxLLMRetries is the maximum number of retries for transient LLM errors.
 	maxLLMRetries = 2
@@ -60,6 +72,10 @@ const (
 	// "Identical" includes an identical lack of content: consecutive empty
 	// rounds are the clearest stuck loop there is.
 	maxRepeatedResponseRounds = 2
+
+	// maxConsecutiveFailedToolCalls is the number of identical failed tool
+	// calls allowed before the model is asked to switch tools or strategies.
+	maxConsecutiveFailedToolCalls = 3
 
 	// maxConsecutiveLengthRounds is how many rounds in a row may be cut off at
 	// the completion-token cap before the loop gives up. A truncated answer
@@ -82,6 +98,13 @@ const truncatedAnswerFallback = "Sorry, this answer kept hitting the model's per
 // and the round that tripped it produced no text.
 const stalledAnswerFallback = "I'm sorry, I was unable to generate a response. Please try again."
 
+// Empty model output is a runtime recovery condition, not new user steering.
+const emptyResponseRetryNotice = "<runtime_event>\n" +
+	"{\"source\":\"runtime\",\"type\":\"empty_response_retry\",\"message\":\"The" +
+	" previous model response contained no usable answer or tool calls. Continue the " +
+	"existing task from the current state. Tools and waiting remain available; " +
+	"provide a final response when the task is ready to conclude.\"}\n</runtime_event>"
+
 func toolExecutionTimeout(toolName string, arguments ...string) time.Duration {
 	if toolName == "local_browser" && len(arguments) > 0 {
 		var input struct {
@@ -91,8 +114,21 @@ func toolExecutionTimeout(toolName string, arguments ...string) time.Duration {
 			return browserskill.HumanStepTimeout
 		}
 	}
-	if toolName == "shell_exec" {
+	if toolName == agenttools.ToolWorkWait {
+		raw := ""
+		if len(arguments) > 0 {
+			raw = arguments[0]
+		}
+		return time.Duration(agenttools.WorkWaitSeconds(raw))*time.Second + workWaitToolSlack
+	}
+	switch toolName {
+	case "shell_exec":
 		return shellExecToolTimeout
+	case "web_fetch":
+		return webfetch.PageFetchTimeout() + webFetchToolSlack
+	}
+	if toolName == "youtube_transcript_import" {
+		return youtubeImportToolTimeout
 	}
 	return defaultToolExecTimeout
 }
@@ -192,11 +228,18 @@ func (e *AgentEngine) getCompletionTokenBudget() int {
 func completionTokenBudgetFor(cfg *types.AgentConfig) int {
 	configured := 0
 	sandboxID := ""
+	modelLimit := 0
 	if cfg != nil {
 		configured = cfg.MaxCompletionTokens
 		sandboxID = cfg.SandboxConfigID
+		modelLimit = cfg.ModelMaxOutputTokens
 	}
-	return types.AgentRoundMaxCompletionTokensFor(configured, sandboxID)
+	budget := types.AgentRoundMaxCompletionTokensFor(configured, sandboxID)
+	// Providers reject a request for more output than the model can emit.
+	if modelLimit > 0 {
+		budget = min(budget, modelLimit)
+	}
+	return budget
 }
 
 // contextReserveTokens is the part of the window that history may not occupy,

@@ -8,11 +8,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	"github.com/Tencent/WeKnora/cli/internal/output"
-	"github.com/Tencent/WeKnora/cli/internal/text"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/output"
+	"github.com/JORDYNing/KnowBase/cli/internal/text"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 const (
@@ -43,6 +43,7 @@ type ListOptions struct {
 	// DocID scopes the listing to a single knowledge document (SDK
 	// `knowledge_id`). The chunks SDK does not expose a KB-wide route.
 	DocID string
+	Types []string
 	// PageSize is the server batch size (1..1000, default 50).
 	PageSize int
 	// Limit caps the client-side accumulated slice (1..10000, default 50).
@@ -55,7 +56,8 @@ type ListOptions struct {
 
 const chunkListLong = `List chunks under a document in stored order.
 
-'chunk list --doc D' enumerates ALL chunks of document D in ChunkIndex
+'chunk list --doc D' lists the default text chunks. Use --type to inspect
+other representations such as summary or image_ocr. Results use ChunkIndex
 order (the per-doc ordinal assigned at ingest time). This is the
 admin/debug surface for RAG retrieval — see what the chunking pipeline
 produced, audit content, find a chunk id to view/delete.
@@ -72,11 +74,11 @@ AI agents: prefer 'search chunks' for retrieval tasks. Use 'chunk list'
 only when you need to enumerate / verify the chunking output of a
 specific document.`
 
-const chunkListExample = `  weknora chunk list --doc doc_abc
-  weknora chunk list --doc doc_abc --all-pages --page-size 100
-  weknora chunk list --doc doc_abc --format json | jq '.[] | {id, chunk_index}'`
+const chunkListExample = `  gamelib chunk list --doc doc_abc
+  gamelib chunk list --doc doc_abc --all-pages --page-size 100
+  gamelib chunk list --doc doc_abc --format json | jq '.[] | {id, chunk_index}'`
 
-// NewCmdList builds `weknora chunk list --doc <doc-id>`.
+// NewCmdList builds `gamelib chunk list --doc <doc-id>`.
 func NewCmdList(f *cmdutil.Factory) *cobra.Command {
 	opts := &ListOptions{}
 	cmd := &cobra.Command{
@@ -104,6 +106,8 @@ func NewCmdList(f *cmdutil.Factory) *cobra.Command {
 			return runList(c.Context(), opts, fopts, cli)
 		},
 	}
+	cmd.Flags().StringArrayVar(&opts.Types, "type", nil,
+		"Chunk type to inspect (repeatable; server default when omitted)")
 	cmd.Flags().StringVar(&opts.DocID, "doc", "", "Document id (SDK knowledge_id) to enumerate chunks for")
 	_ = cmd.MarkFlagRequired("doc")
 	cmd.Flags().IntVarP(&opts.Limit, "limit", "L", defaultLimit, "Maximum results to return — client-side cap; meta.has_more/total_count report truncation (1..10000)")
@@ -114,7 +118,7 @@ func NewCmdList(f *cmdutil.Factory) *cobra.Command {
 	cmdutil.SetAgentHelp(cmd, cmdutil.AgentHelp{
 		UsedFor:       "List chunks of a specific document in stored order (admin/debug). Results come with meta.count; use --limit (1..10000) and --all-pages to paginate. Prefer 'search chunks' for RAG retrieval.",
 		RequiredFlags: []string{"--doc"},
-		Examples:      []string{"weknora chunk list --doc doc_abc --format json", "weknora chunk list --doc doc_abc --all-pages --format json"},
+		Examples:      []string{"gamelib chunk list --doc doc_abc --format json", "gamelib chunk list --doc doc_abc --all-pages --format json"},
 		Output:        "envelope.data is an array of Chunk objects with id, chunk_index, content, is_enabled; meta.count is the returned count, meta.total_count the document's full chunk count, meta.has_more true when --limit truncated",
 	})
 	return cmd
@@ -150,15 +154,15 @@ func runList(ctx context.Context, opts *ListOptions, fopts *cmdutil.FormatOption
 	if opts.AllPages {
 		accum := make([]sdk.Chunk, 0)
 		for page := 1; ; page++ {
-			chunks, total, err := svc.ListKnowledgeChunks(ctx, opts.DocID, page, opts.PageSize)
+			chunks, total, err := svc.ListKnowledgeChunks(ctx, opts.DocID, page, opts.PageSize, opts.Types...)
 			if err != nil {
 				return cmdutil.WrapHTTP(err, "list chunks for doc %s", opts.DocID)
 			}
 			serverTotal = total
 			accum = append(accum, chunks...)
 			if len(accum) >= opts.Limit {
+				truncated = len(accum) > opts.Limit || int64(len(accum)) < total
 				accum = accum[:opts.Limit]
-				truncated = true
 				break
 			}
 			if len(chunks) == 0 || int64(len(accum)) >= total {
@@ -167,7 +171,7 @@ func runList(ctx context.Context, opts *ListOptions, fopts *cmdutil.FormatOption
 		}
 		items = accum
 	} else {
-		chunks, total, err := svc.ListKnowledgeChunks(ctx, opts.DocID, 1, opts.PageSize)
+		chunks, total, err := svc.ListKnowledgeChunks(ctx, opts.DocID, 1, opts.PageSize, opts.Types...)
 		if err != nil {
 			return cmdutil.WrapHTTP(err, "list chunks for doc %s", opts.DocID)
 		}

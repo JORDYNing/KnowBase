@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/imageprep"
-	"github.com/Tencent/WeKnora/internal/models/utils/ollama"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/imageprep"
+	"github.com/JORDYNing/KnowBase/internal/models/utils/ollama"
+	"github.com/JORDYNing/KnowBase/internal/tracing/langfuse"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // Embedder defines the interface for text vectorization
@@ -116,7 +116,7 @@ type Config struct {
 
 // ConfigFromModel 根据 types.Model 构造 embedding.Config。
 // 生产路径（从 DB 拉起）和测试连接路径（临时表单）共享这份映射。
-// appID / appSecret 是已解密的 WeKnoraCloud 凭证，调用方负责传入。
+// appID / appSecret 是已解密的 厂商凭证，调用方负责传入。
 func ConfigFromModel(m *types.Model, appID, appSecret string) Config {
 	if m == nil {
 		return Config{}
@@ -165,8 +165,17 @@ func NewEmbedder(config Config, pooler EmbedderPooler, ollamaService *ollama.Oll
 func newEmbedder(config Config, pooler EmbedderPooler, ollamaService *ollama.OllamaService) (Embedder, error) {
 	switch strings.ToLower(string(config.Source)) {
 	case string(types.ModelSourceLocal):
-		return NewOllamaEmbedder(config.BaseURL,
+		keepAlive, err := parseOllamaEmbeddingKeepAlive(config.ExtraConfig["keep_alive"])
+		if err != nil {
+			return nil, err
+		}
+		e, err := NewOllamaEmbedder(config.BaseURL,
 			config.ModelName, config.TruncatePromptTokens, config.Dimensions, config.ModelID, pooler, ollamaService)
+		if err != nil {
+			return nil, err
+		}
+		e.keepAlive = keepAlive
+		return e, nil
 	case string(types.ModelSourceRemote):
 		return newRemoteEmbedder(config, pooler)
 	default:

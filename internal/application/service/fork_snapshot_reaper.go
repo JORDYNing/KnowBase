@@ -18,10 +18,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // DefaultForkSnapshotRetention is how long an unopened fork keeps its
@@ -207,9 +207,7 @@ func leaseForkSnapshotOnDelete(
 		return
 	}
 	lease := &types.ForkSnapshotLease{
-		SnapshotID: snapshotID,
-		// Pairs with SandboxConfigID: the workspace that owns the config, not
-		// necessarily the one that owns the session (shared agents).
+		SnapshotID:      snapshotID,
 		TenantID:        session.SandboxConfigOwner(),
 		SandboxConfigID: session.SandboxConfigID,
 		CreatedAt:       time.Now().UTC(),

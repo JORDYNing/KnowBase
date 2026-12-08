@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
 )
@@ -108,7 +108,7 @@ func TestAskExposesImageHandlesToTextAndStructuredClients(t *testing.T) {
 	require.Len(t, parsed.References[0].Images, 2)
 	require.Equal(t, publicURL, parsed.References[0].Images[1].URL)
 	img := parsed.References[0].Images[0]
-	require.True(t, strings.HasPrefix(img.URL, "https://weknora.example/prefix/r/"))
+	require.True(t, strings.HasPrefix(img.URL, "https://gamelib.example/prefix/r/"))
 	require.Equal(t, "chart", img.Caption)
 	require.Equal(t, "values", img.OCRText)
 	require.Contains(t, result.Content[0].(mcp.TextContent).Text, img.URL)

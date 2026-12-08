@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -40,6 +40,7 @@ type ModelUsageBinding string
 const (
 	ModelUsageBindingEmbeddingModel       ModelUsageBinding = "embedding_model"
 	ModelUsageBindingSummaryModel         ModelUsageBinding = "summary_model"
+	ModelUsageBindingQuestionModel        ModelUsageBinding = "question_model"
 	ModelUsageBindingImageProcessingModel ModelUsageBinding = "image_processing_model"
 	ModelUsageBindingVLMModel             ModelUsageBinding = "vlm_model"
 	ModelUsageBindingASRModel             ModelUsageBinding = "asr_model"
@@ -150,7 +151,7 @@ type ModelParameters struct {
 	// process-wide model.max_concurrency". Interactive user-facing calls are
 	// never gated. Only chat / vlm / embedding honour this (see limiter.Gate).
 	MaxConcurrency int `yaml:"max_concurrency,omitempty" json:"max_concurrency,omitempty"`
-	// WeKnoraCloud 厂商专用凭证
+	// 厂商密钥对凭证
 	AppID     string `yaml:"app_id,omitempty"     json:"app_id,omitempty"`
 	AppSecret string `yaml:"app_secret,omitempty" json:"app_secret,omitempty"` // AES-256 加密存储，实际承载上游 API Key
 	// Spec overrides the catalog entry for this row: protocol, capability
@@ -233,6 +234,10 @@ type Model struct {
 	Parameters ModelParameters `yaml:"parameters"  json:"parameters"  gorm:"type:json"`
 	// Whether the model is the default model
 	IsDefault bool `yaml:"is_default"  json:"is_default"`
+	// DefaultFor lists workspace default purposes (model types or "Utility").
+	// It is projected by ListModels, never stored; a vision-capable chat model
+	// can be the vision default independently of the chat default.
+	DefaultFor []string `yaml:"-" json:"default_for,omitempty" gorm:"-"`
 	// Whether the model is a builtin model (visible to all tenants)
 	IsBuiltin bool `yaml:"is_builtin"  json:"is_builtin"  gorm:"default:false"`
 	// ManagedBy identifies which subsystem owns this row's lifecycle.

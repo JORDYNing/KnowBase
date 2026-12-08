@@ -1,8 +1,8 @@
 {
-  "name": "weknora-intro-video",
+  "name": "gamelib-intro-video",
   "private": true,
   "type": "module",
-  "description": "Source for the WeKnora intro video: an HTML animation rendered frame by frame to MP4.",
+  "description": "Source for the Gamelib intro video: an HTML animation rendered frame by frame to MP4.",
   "scripts": {
     "render": "node render.mjs video",
     "stills": "node render.mjs stills"

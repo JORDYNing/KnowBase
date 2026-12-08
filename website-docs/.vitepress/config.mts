@@ -1,11 +1,24 @@
 import { readFileSync, readdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { defineConfig, type DefaultTheme } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 import './theme-config.d.ts'
 import { repoVersionLabel } from './version'
+import { readScreenshotSizes } from './screenshot-sizes.mjs'
 
 const root = resolve(import.meta.dirname, '..')
+const require = createRequire(import.meta.url)
+
+/** 当前安装能解析到该模块时返回 true。缺失的包不能写进 optimizeDeps.include。 */
+function installedDep(id: string): boolean {
+  try {
+    require.resolve(id)
+    return true
+  } catch {
+    return false
+  }
+}
 
 const sections: { dir: string; label: string; newestFirst?: boolean }[] = [
   { dir: '01-getting-started', label: '快速开始' },
@@ -68,13 +81,13 @@ function tokenize(text: string): string[] {
   return tokens
 }
 
-const repo = 'https://github.com/Tencent/WeKnora'
+const repo = 'https://github.com/JORDYNing/KnowBase'
 
 export default withMermaid(
   defineConfig({
-    title: 'WeKnora',
-    titleTemplate: ':title · WeKnora 文档',
-    description: 'WeKnora（维娜拉）官方文档：部署、配置、功能说明、API 参考与二次开发',
+    title: 'Gamelib',
+    titleTemplate: ':title · Gamelib 文档',
+    description: 'Gamelib 文档：部署、配置、功能说明、API 参考与二次开发',
     lang: 'zh-CN',
     base: '/docs/',
     cleanUrls: true,
@@ -91,7 +104,7 @@ export default withMermaid(
       ['link', { rel: 'icon', href: '/docs/favicon.ico', type: 'image/x-icon' }],
       ['meta', { name: 'theme-color', content: '#101f38' }],
       ['meta', { property: 'og:type', content: 'website' }],
-      ['meta', { property: 'og:title', content: 'WeKnora 文档' }],
+      ['meta', { property: 'og:title', content: 'Gamelib 文档' }],
       [
         'meta',
         {
@@ -116,11 +129,12 @@ export default withMermaid(
 
     themeConfig: {
       logoLink: { link: '/', target: '_self' },
-      siteTitle: 'WeKnora',
+      siteTitle: 'Gamelib',
 
       nav: [],
 
-      weknoraVersion: repoVersionLabel,
+      gamelibVersion: repoVersionLabel,
+      gamelibScreenshotSizes: readScreenshotSizes(resolve(root, 'public/screenshots')),
 
       sidebar,
 
@@ -174,8 +188,18 @@ export default withMermaid(
       },
 
       footer: {
-        message: `基于 WeKnora ${repoVersionLabel} 源码整理 · MIT License`,
-        copyright: '© Tencent WeKnora',
+        message: `基于 Gamelib ${repoVersionLabel} 源码整理 · MIT License`,
+        copyright: 'Gamelib',
+      },
+    },
+
+    // mermaid >= 11.17 会动态 import UMD 包 fastdom。Vite 启动时扫不到这次导入，
+    // 浏览器直接加载原始 fastdom.js，报 does not provide an export named 'default'
+    //（vitepress-plugin-mermaid#98）。只在能解析到这两个包时才预构建：lockfile 里的
+    // mermaid 11.16.0 没有 fastdom，无条件 include 会报 Failed to resolve dependency。
+    vite: {
+      optimizeDeps: {
+        include: ['fastdom', 'fastdom/extensions/fastdom-promised.js'].filter(installedDep),
       },
     },
 

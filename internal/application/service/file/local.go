@@ -10,9 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // localFileService implements the FileService interface for local file system storage
@@ -36,7 +37,7 @@ func (s *localFileService) CheckConnectivity(ctx context.Context) error {
 }
 
 // NewLocalFileService creates a new local file service instance.
-// externalURL is the externally-reachable base URL (e.g. "https://weknora.example.com");
+// externalURL is the externally-reachable base URL (e.g. "https://gamelib.example.com");
 // when set, GetFileURL returns presigned HTTP URLs instead of local:// paths.
 func NewLocalFileService(baseDir, externalURL string) interfaces.FileService {
 	return &localFileService{
@@ -136,6 +137,11 @@ func (s *localFileService) GetFile(ctx context.Context, filePath string) (io.Rea
 // 路径必须在 baseDir 下，防止路径遍历（如 ../../）
 func (s *localFileService) DeleteFile(ctx context.Context, filePath string) error {
 	logger.Infof(ctx, "Deleting file: %s", filePath)
+
+	inner := trimStorageScope(strings.TrimSpace(filePath))
+	if scheme := types.ParseProviderScheme(inner); scheme != "" && scheme != "local" {
+		return fmt.Errorf("local file service cannot delete %s path", scheme)
+	}
 
 	candidate := s.normalizePathForBase(filePath)
 	resolved, err := secutils.SafePathUnderBase(s.baseDir, candidate)
@@ -265,11 +271,6 @@ func (s *localFileService) GetFileURL(ctx context.Context, filePath string) (str
 
 	// If external URL is configured, generate a presigned HTTP URL.
 	if s.externalURL != "" {
-		// Tenant ID is parsed from the storage path, which encodes the
-		// resource owner's tenant (not the caller's). The verifier on
-		// /api/v1/files/presigned uses this ID to look up the owning
-		// tenant's StorageEngineConfig — using the caller's tenant would
-		// break cross-tenant shared resources (e.g. shared KB images).
 		tenantID := secutils.ParseTenantIDFromStoragePath(normalized)
 		presignedURL, err := secutils.SignFileURL(s.externalURL, normalized, tenantID, 0)
 		if err != nil {

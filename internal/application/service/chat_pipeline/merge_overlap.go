@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"sort"
 
-	"github.com/Tencent/WeKnora/internal/searchutil"
-	"github.com/Tencent/WeKnora/internal/sourceloc"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/searchutil"
+	"github.com/JORDYNing/KnowBase/internal/sourceloc"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // mergeSequentialChunks joins sequential current chunk bodies.

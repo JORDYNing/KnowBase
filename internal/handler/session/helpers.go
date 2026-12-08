@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 )
 
@@ -327,9 +327,6 @@ func (h *Handler) setupStopEventHandler(
 	eventBus.On(event.EventStop, func(ctx context.Context, evt event.Event) error {
 		logger.Infof(ctx, "Received stop event, cancelling async operations for session: %s", sessionID)
 		cancel()
-		// Preserve whatever has been streamed so far; do not overwrite Content.
-		// Use session's tenant for message update (ctx may have effectiveTenantID when using shared agent).
-		// Use WithoutCancel so the GORM UPDATE survives the upcoming ctx.Done triggered by cancel()/client disconnect.
 		updateCtx := context.WithValue(
 			context.WithoutCancel(ctx),
 			types.TenantIDContextKey, sessionTenantID,
@@ -422,6 +419,7 @@ func (h *Handler) writeAgentQueryEvent(
 	sessionID, userMessageID string,
 	userCreatedAt time.Time,
 	assistantMessage *types.Message,
+	resume *types.AgentResume,
 ) {
 	assistantMessageID := ""
 	var assistantCreatedAt time.Time
@@ -432,6 +430,10 @@ func (h *Handler) writeAgentQueryEvent(
 	agentQueryEvent := createAgentQueryEvent(
 		sessionID, assistantMessageID, userMessageID, userCreatedAt, assistantCreatedAt,
 	)
+	if resume != nil && resume.Prompt != nil {
+		agentQueryEvent.Data["resume_pending_id"] = resume.Prompt.ID
+		agentQueryEvent.Data["resume_tool_call_id"] = resume.Prompt.ToolCallID
+	}
 	if err := h.streamManager.AppendEvent(ctx, sessionID, assistantMessageID, agentQueryEvent); err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
 			"session_id": sessionID,

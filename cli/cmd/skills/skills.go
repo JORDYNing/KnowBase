@@ -1,4 +1,4 @@
-// Package skillscmd holds the `weknora skills` command tree: list the bundled
+// Package skillscmd holds the `gamelib skills` command tree: list the bundled
 // Agent Skills and install (write) them to an agent's skills directory. The
 // skill markdown is embedded in the binary (see cli/skills), so install works
 // without a source checkout — replacing the manual symlink-from-checkout MVP.
@@ -15,13 +15,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	"github.com/Tencent/WeKnora/cli/internal/output"
-	skillsfs "github.com/Tencent/WeKnora/cli/skills"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/output"
+	skillsfs "github.com/JORDYNing/KnowBase/cli/skills"
 )
 
-// NewCmd builds the `weknora skills` parent command.
+// NewCmd builds the `gamelib skills` parent command.
 func NewCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "skills",
@@ -62,8 +62,8 @@ func newCmdList() *cobra.Command {
 	}
 	cmdutil.AddFormatFlag(cmd, skillsListFields...)
 	cmdutil.SetAgentHelp(cmd, cmdutil.AgentHelp{
-		UsedFor:  "list the Agent Skills bundled in this CLI binary (name, description, file count) — discover what `weknora skills install` would write",
-		Examples: []string{"weknora skills list --format json"},
+		UsedFor:  "list the Agent Skills bundled in this CLI binary (name, description, file count) — discover what `gamelib skills install` would write",
+		Examples: []string{"gamelib skills list --format json"},
 		Output:   "envelope.data is an array of {name, description, files[]}",
 	})
 	return cmd
@@ -143,7 +143,7 @@ Existing files are left untouched unless --force is passed.`,
 	cmdutil.AddDryRunFlag(cmd, &dryRun)
 	cmdutil.SetAgentHelp(cmd, cmdutil.AgentHelp{
 		UsedFor:  "write the bundled Agent Skills to an agent's skills directory (default ~/.claude/skills) so the agent can load them; --dry-run previews the file list",
-		Examples: []string{"weknora skills install --dry-run --format json", "weknora skills install --dir ~/.claude/skills --force"},
+		Examples: []string{"gamelib skills install --dry-run --format json", "gamelib skills install --dir ~/.claude/skills --force"},
 		Output:   "envelope.data is {dir, installed:[paths], skills:[names]}",
 	})
 	return cmd
@@ -170,7 +170,7 @@ func resolveDir(dir string) (string, error) {
 // segment) are returned unchanged — matching the common shell behavior a CLI
 // is expected to reproduce when it receives an unexpanded literal tilde.
 func expandTilde(path string) (string, error) {
-	if path != "~" && !strings.HasPrefix(path, "~/") {
+	if path != "~" && !strings.HasPrefix(filepath.ToSlash(path), "~/") {
 		return path, nil
 	}
 	home, err := os.UserHomeDir()
@@ -193,8 +193,14 @@ func writeSkills(skills []skillsfs.Skill, target string, force bool) ([]string, 
 		for _, rel := range s.Files {
 			dst := filepath.Join(target, rel)
 			if !force {
-				if _, err := os.Stat(dst); err == nil {
-					continue // exists; leave it
+				if info, err := os.Stat(dst); err == nil {
+					if !info.Mode().IsRegular() {
+						msg := fmt.Sprintf("expected a regular file at %s", dst)
+						return written, cmdutil.NewError(cmdutil.CodeLocalFileIO, msg)
+					}
+					continue // Keep the existing skill file.
+				} else if !os.IsNotExist(err) {
+					return written, cmdutil.Wrapf(cmdutil.CodeLocalFileIO, err, "inspect %s", dst)
 				}
 			}
 			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {

@@ -7,11 +7,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	"github.com/Tencent/WeKnora/cli/internal/output"
-	"github.com/Tencent/WeKnora/cli/internal/text"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/output"
+	"github.com/JORDYNing/KnowBase/cli/internal/text"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // messageSearchFields enumerates the projectable fields of MessageSearchGroupItem.
@@ -37,7 +37,7 @@ type SearchService interface {
 	SearchMessages(ctx context.Context, req *sdk.SearchMessagesRequest) (*sdk.MessageSearchResult, error)
 }
 
-// NewCmdSearch builds `weknora message search "<query>"`.
+// NewCmdSearch builds `gamelib message search "<query>"`.
 func NewCmdSearch(f *cmdutil.Factory) *cobra.Command {
 	opts := &SearchOptions{}
 	cmd := &cobra.Command{
@@ -65,16 +65,17 @@ func NewCmdSearch(f *cmdutil.Factory) *cobra.Command {
 			return runSearch(c.Context(), opts, fopts, cli)
 		},
 	}
-	cmd.Flags().IntVarP(&opts.Limit, "limit", "L", 20, "Maximum results to return — server-side limit (1..1000; default 20 mirrors the server default)")
+	cmd.Flags().IntVarP(&opts.Limit, "limit", "L", 20,
+		"Maximum results to return — server-side limit (1..200; default 20 mirrors the server default)")
 	cmd.Flags().StringVar(&opts.Mode, "mode", "", "Search mode: keyword | vector | hybrid (omit for server default: hybrid)")
 	cmd.Flags().StringArrayVar(&opts.SessionIDs, "session", nil, "Restrict search to these session ids (repeatable)")
 	cmdutil.AddFormatFlag(cmd, messageSearchFields...)
 	cmdutil.SetAgentHelp(cmd, cmdutil.AgentHelp{
-		UsedFor:       "Search past Q&A pairs across chat history. This searches conversation messages — for RAG retrieval over documents use `weknora search chunks` instead.",
+		UsedFor:       "Search past Q&A pairs across chat history. This searches conversation messages — for RAG retrieval over documents use `gamelib search chunks` instead.",
 		RequiredFlags: []string{"<query> (positional)"},
 		Examples: []string{
-			`weknora message search "deploy steps"`,
-			`weknora message search "deploy steps" --session sess_abc --limit 5`,
+			`gamelib message search "deploy steps"`,
+			`gamelib message search "deploy steps" --session sess_abc --limit 5`,
 		},
 		Output: "envelope.data is an array of grouped results (request_id, session_id, query_content, answer_content, score); meta.count is the returned count, meta.total_count is the server-side total. --mode accepts keyword | vector | hybrid (server default: hybrid)",
 	})
@@ -86,12 +87,11 @@ func NewCmdSearch(f *cmdutil.Factory) *cobra.Command {
 // surfaces as exit 5, not an auth error) and again at the top of runSearch
 // for direct callers; it is idempotent.
 func validateSearchOpts(opts *SearchOptions) error {
-	// 1..1000 mirrors `search chunks` (the sibling search command); the
-	// server itself does not cap limit (handler passes it through).
-	if opts.Limit < 1 || opts.Limit > 1000 {
+	// Both message handlers clamp to 200 items per request.
+	if opts.Limit < 1 || opts.Limit > maxMessagesPerPage {
 		return &cmdutil.Error{
 			Code:    cmdutil.CodeInputInvalidArgument,
-			Message: fmt.Sprintf("--limit must be in 1..1000, got %d", opts.Limit),
+			Message: fmt.Sprintf("--limit must be in 1..200, got %d", opts.Limit),
 		}
 	}
 	// Validate --mode against the closed server enum and normalize to the

@@ -3,8 +3,8 @@ package container
 import (
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/datasource"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/datasource"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 func TestConnectorRegistryIncludesDingTalk(t *testing.T) {
@@ -35,5 +35,19 @@ func TestConnectorRegistryIncludesSeafile(t *testing.T) {
 	}
 	if _, ok := connector.(datasource.FullStreamingConnector); !ok {
 		t.Fatal("Seafile connector must implement datasource.FullStreamingConnector")
+	}
+}
+
+func TestConnectorRegistryIncludesNextcloud(t *testing.T) {
+	registry, err := initConnectorRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	connector, err := registry.Get(types.ConnectorTypeNextcloud)
+	if err != nil {
+		t.Fatalf("Nextcloud connector is not registered: %v", err)
+	}
+	if _, ok := connector.(datasource.FullStreamingConnector); !ok {
+		t.Fatal("Nextcloud must support resumable full sync with deletion reconciliation")
 	}
 }

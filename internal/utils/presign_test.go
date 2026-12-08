@@ -11,15 +11,15 @@ import (
 
 func TestSignFileURL_RoundTrip(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
 
-	baseURL := "https://weknora.example.com"
+	baseURL := "https://gamelib.example.com"
 	filePath := "local://1/abc/img.png"
 	var tenantID uint64 = 1
 
 	signed, err := SignFileURL(baseURL, filePath, tenantID, 1*time.Hour)
 	require.NoError(t, err)
-	assert.Contains(t, signed, "https://weknora.example.com/api/v1/files/presigned")
+	assert.Contains(t, signed, "https://gamelib.example.com/api/v1/files/presigned")
 	assert.Contains(t, signed, "file_path=")
 	assert.Contains(t, signed, "tenant_id=1")
 	assert.Contains(t, signed, "sig=")
@@ -36,7 +36,7 @@ func TestSignFileURL_NoKey(t *testing.T) {
 
 func TestVerifyFileURLSig_Valid(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
 
 	filePath := "local://42/knowledge/img.jpg"
 	var tenantID uint64 = 42
@@ -51,7 +51,7 @@ func TestVerifyFileURLSig_Valid(t *testing.T) {
 
 func TestVerifyFileURLSig_Expired(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
 
 	filePath := "local://1/img.png"
 	var tenantID uint64 = 1
@@ -66,7 +66,7 @@ func TestVerifyFileURLSig_Expired(t *testing.T) {
 
 func TestVerifyFileURLSig_Tampered(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
 
 	filePath := "local://1/img.png"
 	var tenantID uint64 = 1
@@ -123,10 +123,10 @@ func TestParseTenantIDFromStoragePath(t *testing.T) {
 		{"local://1/abc/img.png", 1},
 		{"local://42/knowledge/file.pdf", 42},
 		{"minio://bucket/1/abc/img.png", 1},
-		{"s3://bucket/weknora/1/abc/img.png", 1},
+		{"s3://bucket/gamelib/1/abc/img.png", 1},
 		{"cos://bucket/region/prefix/1/abc/img.png", 1},
 		{"tos://bucket/1/abc/img.png", 1},
-		{"oss://bucket/weknora/1/abc/img.png", 1},
+		{"oss://bucket/gamelib/1/abc/img.png", 1},
 		{"https://example.com/img.png", 0},
 		{"invalid", 0},
 		{"local://exports/file.csv", 0},
@@ -160,4 +160,23 @@ func TestSystemHMACKeyConfiguration(t *testing.T) {
 			require.Equal(t, tc.want, string(SystemHMACKey()))
 		})
 	}
+}
+
+func TestAmbiguousStoragePathsCannotAuthorizeOrSign(t *testing.T) {
+	t.Setenv("SYSTEM_SIGNING_KEY", "synthetic-test-signing-key")
+	for _, p := range []string{
+		"storage:///17/local://23/file", "storage:/17/local://23/file", "storage://a/storage://17/local://23/file",
+		"local://17/../23/file", "local://other/17/file", "local://17//file", `local://17/..\23/file`,
+		"unknown://17/file", " storage://17/local://23/file",
+	} {
+		assert.Zero(t, ParseTenantIDFromStoragePath(p), p)
+		assert.Error(t, ValidateStoragePathTenant(p, 17), p)
+		_, err := SignFileURL("https://example.com", p, 17, time.Hour)
+		assert.Error(t, err, p)
+		// Even a valid MAC issued before the fix must not revive an ambiguous path.
+		expires := time.Now().Add(time.Hour).Unix()
+		sig := signPayload(SystemHMACKey(), p, 17, expires)
+		assert.False(t, VerifyFileURLSig(p, 17, strconv.FormatInt(expires, 10), sig), p)
+	}
+	assert.Error(t, ValidateKBScopedStoragePath("local://17/docs/17/exports/file", 17))
 }

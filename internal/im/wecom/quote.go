@@ -3,7 +3,7 @@ package wecom
 import (
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/im"
 )
 
 // extractQuoteContent extracts text content from a quoted botMessage.

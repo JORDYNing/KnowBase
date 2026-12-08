@@ -10,8 +10,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Tencent/WeKnora/internal/localsandbox/core"
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox/core"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 )
 
 // New reports Windows as unavailable rather than running unsandboxed.

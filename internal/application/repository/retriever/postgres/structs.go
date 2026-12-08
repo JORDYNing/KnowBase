@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/common"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/common"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/pgvector/pgvector-go"
 )
 

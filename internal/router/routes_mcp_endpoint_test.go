@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/handler"
-	"github.com/Tencent/WeKnora/internal/mcpserver"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/handler"
+	"github.com/JORDYNing/KnowBase/internal/mcpserver"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -100,7 +100,7 @@ func TestPublishedMCPRouteProtocolAndAuthorization(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("LOCAL_STORAGE_BASE_DIR", t.TempDir())
 	srv := mcpserver.NewServer(&protocolKBService{}, nil, nil, &protocolWikiService{}, nil, nil, nil, nil,
-		nil, nil, nil, nil, nil, nil, nil, nil)
+		nil, nil, nil, nil, nil, nil, nil)
 	r := NewRouter(RouterParams{
 		Config: &config.Config{Tenant: &config.TenantConfig{}}, SystemHandler: &handler.SystemHandler{},
 		MCPServer: srv, MCPEndpointService: &protocolEndpointService{}, TenantService: &protocolTenantService{},
@@ -154,7 +154,10 @@ func TestPublishedMCPRouteProtocolAndAuthorization(t *testing.T) {
 				return response
 			}
 			if version == "2026-07-28" {
-				require.NotNil(t, decode(call("server/discover", "fixture", version, map[string]any{}))["result"])
+				discovered := decode(call("server/discover", "fixture", version, map[string]any{}))
+				require.NotNil(t, discovered["result"])
+				metadata := discovered["result"].(map[string]any)["_meta"].(map[string]any)
+				require.Equal(t, "gamelib", metadata["io.modelcontextprotocol/serverInfo"].(map[string]any)["name"])
 			} else {
 				params := map[string]any{
 					"protocolVersion": version, "capabilities": map[string]any{},
@@ -162,6 +165,7 @@ func TestPublishedMCPRouteProtocolAndAuthorization(t *testing.T) {
 				}
 				initialized := decode(call("initialize", "fixture", version, params))
 				require.Equal(t, version, initialized["result"].(map[string]any)["protocolVersion"])
+				require.Equal(t, "gamelib", initialized["result"].(map[string]any)["serverInfo"].(map[string]any)["name"])
 			}
 			for _, token := range []string{"", "wrong"} {
 				require.Equal(t, http.StatusUnauthorized, call("tools/list", token, version, map[string]any{}).Code)
@@ -308,7 +312,7 @@ type stubMCPEndpointServiceForRoutes struct {
 func TestMCPServerRoutesAreMountedAndReported(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	srv := mcpserver.NewServer(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := mcpserver.NewServer(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	RegisterMCPServerRoutes(engine, srv, &stubMCPEndpointServiceForRoutes{}, nil)
 
 	routes := map[string]bool{}

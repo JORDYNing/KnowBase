@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 const (
@@ -20,13 +20,13 @@ var listDocumentsTool = BaseTool{
 	name: ToolListDocuments,
 	description: "List the documents inside one knowledge base, newest first, with pagination and an optional " +
 		"title filter.\nUse it to see what a knowledge base contains or to find a document by name; each entry " +
-		"carries the dN handle that read_document accepts.",
+		"carries the doc://N handle that read_document accepts.",
 	schema: json.RawMessage(`{
   "type": "object",
   "properties": {
     "knowledge_base_id": {
       "type": "string",
-      "description": "bN knowledge-base handle from the runtime context",
+      "description": "kb://N knowledge-base handle from the runtime context",
       "minLength": 1
     },
     "keyword": {
@@ -194,8 +194,7 @@ func (t *ListDocumentsTool) listScoped(
 	ctx context.Context, kbID, keyword string, page, pageSize int,
 ) ([]*types.Knowledge, int64, error) {
 	tenantID := t.searchTargets.GetTenantIDForKB(kbID)
-	// Documents live under the knowledge base owner, which may differ from the
-	// caller's tenant for organization-shared bases.
+	// Use the persisted owner captured in the admitted search target.
 	listCtx := ctx
 	if tenantID != 0 {
 		listCtx = context.WithValue(ctx, types.TenantIDContextKey, tenantID)

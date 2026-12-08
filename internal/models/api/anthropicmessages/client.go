@@ -9,9 +9,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // defaultAnthropicVersion is the anthropic-version value used when the
@@ -34,7 +34,7 @@ func New(cfg Config) *Client {
 // GetModelName returns the wire model name.
 func (c *Client) GetModelName() string { return c.cfg.Endpoint.Model }
 
-// GetModelID returns WeKnora's model identifier.
+// GetModelID returns Gamelib's model identifier.
 func (c *Client) GetModelID() string { return c.cfg.Endpoint.ModelID }
 
 // Settings exposes the resolved configuration.
@@ -118,7 +118,7 @@ func (c *Client) Chat(ctx context.Context, messages []api.Message, opts *api.Opt
 		}
 	}
 	defer func() { _ = resp.body.Close() }()
-	raw, err := io.ReadAll(resp.body)
+	raw, err := api.ReadResponseCapped(resp.body, 0)
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}

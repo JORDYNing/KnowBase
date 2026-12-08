@@ -6,10 +6,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/access"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/access"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/require"
 )
@@ -113,7 +113,7 @@ func (r sharedChunkFailureRepo) ListChunksByIDOnly(context.Context, []string) ([
 func TestSharedChunkReadPropagatesStorageFailure(t *testing.T) {
 	failure := errors.New("shared chunk storage unavailable")
 	svc := &knowledgeBaseService{chunkRepo: sharedChunkFailureRepo{failure: failure}}
-	rows, err := svc.listChunksByIDWithShared(newSharedAccessContext(), 1, []string{"own", "shared"})
+	rows, err := svc.listAuthorizedChunksByID(newSharedAccessContext(), 1, []string{"own", "shared"})
 	require.ErrorIs(t, err, failure)
 	require.Nil(t, rows)
 }

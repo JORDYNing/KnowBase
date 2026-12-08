@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 	"github.com/gorilla/websocket"
 	cubesandbox "github.com/tencentcloud/CubeSandbox/sdk/go"
 )
@@ -204,7 +204,7 @@ func (c *CubeRemoteClient) ListTemplates(ctx context.Context) ([]RemoteTemplate,
 		// Cube only reports a name when the template carries an alias, so fall
 		// back to the image before falling back to the opaque ID: recognising
 		// our own template is what keeps EnsureStandardTemplate idempotent.
-		standard, desktop := classifyWeKnoraTemplate(name, item.ImageInfo)
+		standard, desktop := classifyGamelibTemplate(name, item.ImageInfo)
 		if name == "" {
 			switch {
 			case desktop:
@@ -263,7 +263,7 @@ func cubeTemplateIsSnapshot(templateID string, snapshotIDs map[string]struct{}) 
 	return ok
 }
 
-// EnsureStandardTemplate makes the cluster hold exactly one WeKnora template.
+// EnsureStandardTemplate makes the cluster hold exactly one Gamelib template.
 // A healthy or still-building one is returned as is; a failed one is rebuilt in
 // place. If CubeMaster refuses the redo, the failed card is returned as-is;
 // ReplaceStandardTemplate (the settings-page "delete and rebuild" action) is
@@ -291,7 +291,7 @@ func (c *CubeRemoteClient) EnsureStandardTemplate(ctx context.Context) (*RemoteT
 	return c.buildStandardTemplate(ctx)
 }
 
-// ReplaceStandardTemplate applies the current spec to the cluster's WeKnora
+// ReplaceStandardTemplate applies the current spec to the cluster's Gamelib
 // template. Cube bakes DNS into the template, so a READY template only picks
 // up a settings change via rebuild (preferred: same ID) or a replacement.
 //
@@ -331,7 +331,7 @@ func (c *CubeRemoteClient) ReplaceStandardTemplate(ctx context.Context) (*Remote
 	return c.buildStandardTemplate(ctx)
 }
 
-// EnsureDesktopTemplate returns the cluster's WeKnora desktop template,
+// EnsureDesktopTemplate returns the cluster's Gamelib desktop template,
 // rebuilding a failed one or building it when absent. A cluster may hold
 // both the CLI and desktop templates; the admin picks which ID a config boots.
 func (c *CubeRemoteClient) EnsureDesktopTemplate(ctx context.Context) (*RemoteTemplate, error) {
@@ -414,7 +414,7 @@ func (c *CubeRemoteClient) DeleteSupersededDesktopTemplates(ctx context.Context,
 	return nil
 }
 
-// DeleteSupersededStandardTemplates drops WeKnora templates other than keepID.
+// DeleteSupersededStandardTemplates drops Gamelib templates other than keepID.
 func (c *CubeRemoteClient) DeleteSupersededStandardTemplates(ctx context.Context, keepID string) error {
 	keepID = strings.TrimSpace(keepID)
 	if keepID == "" {
@@ -607,15 +607,17 @@ func (c *CubeRemoteClient) desktopTemplateSpec() map[string]any {
 	return cubeDesktopTemplateSpec(dns)
 }
 
-// cubeStandardTemplateSpec is the single definition of how the WeKnora template
+// cubeStandardTemplateSpec is the single definition of how the Gamelib template
 // is built. Both the first build and every rebuild send it verbatim — the
 // rebuild endpoint takes a raw payload rather than BuildTemplateOptions, and
 // two hand-kept copies of the spec would eventually disagree.
 func cubeStandardTemplateSpec(dns []string) map[string]any {
 	spec := map[string]any{
-		"image":             DefaultCubeTemplateImage,
-		"name":              StandardTemplateName,
-		"writableLayerSize": "1G",
+		"image": DefaultCubeTemplateImage,
+		"name":  StandardTemplateName,
+		// Cube has no volumes: the workspaces and installed dependencies of
+		// every session on the machine live on this layer.
+		"writableLayerSize": "64G",
 		"exposedPorts":      []uint16{CubeEnvdPort},
 		// Cube defaults to probing envd, but naming the probe keeps the reason
 		// this image must ship envd visible at the call site.
@@ -636,7 +638,7 @@ func cubeStandardTemplateSpec(dns []string) map[string]any {
 // standard template can never silently alter the desktop's exposed ports.
 //
 // 6080 is deliberately not in exposedPorts. Cube maps that list through eBPF
-// static NAT on the host NIC, which bypasses CubeProxy. WeKnora already
+// static NAT on the host NIC, which bypasses CubeProxy. Gamelib already
 // reaches websockify the same way it reaches envd: CubeProxy Host
 // "{port}-{id}.{domain}" plus the inbound token. Publishing 6080 on the host
 // would let anyone who can read /run/desktop/secret (the agent Execs as
@@ -646,8 +648,9 @@ func cubeDesktopTemplateSpec(dns []string) map[string]any {
 	spec := map[string]any{
 		"image": DefaultCubeDesktopTemplateImage,
 		"name":  DesktopTemplateName,
-		// The standard 1G is too small once XFCE is installed.
-		"writableLayerSize": "8G",
+		// Cube has no volumes: the workspaces, installed dependencies and
+		// browser profiles of every session on the machine live on this layer.
+		"writableLayerSize": "64G",
 		"exposedPorts":      []uint16{CubeEnvdPort},
 		// The build probe still goes to envd: websockify is lazily started
 		// and is deliberately not running at template-build time.
@@ -704,7 +707,7 @@ func (c *CubeRemoteClient) Create(
 		network.AllowInternetAccess = &defaultOn
 	}
 	// Deliberately the opposite of Cube's own default. Cube leaves the
-	// sandbox URL reachable by anyone who knows the ID; WeKnora closes it and
+	// sandbox URL reachable by anyone who knows the ID; Gamelib closes it and
 	// relies on the per-sandbox traffic token, which the SDK attaches to
 	// data-plane requests for us. Do not change this to true.
 	if network.AllowPublicTraffic == nil {
@@ -945,6 +948,14 @@ func (c *CubeRemoteClient) Exec(
 			"cube returned an empty command result", nil,
 		)
 	}
+	if request.OnOutput != nil {
+		if sdkResult.Stdout != "" {
+			request.OnOutput("stdout", []byte(sdkResult.Stdout))
+		}
+		if sdkResult.Stderr != "" {
+			request.OnOutput("stderr", []byte(sdkResult.Stderr))
+		}
+	}
 	return &RemoteExecResult{
 		Stdout:   sdkResult.Stdout,
 		Stderr:   sdkResult.Stderr,
@@ -1015,7 +1026,7 @@ func (c *CubeRemoteClient) ListDir(
 }
 
 // normaliseFileType maps envd's proto enum strings ("FILE_TYPE_FILE",
-// "FILE_TYPE_DIRECTORY", …) onto the short lowercase names WeKnora already
+// "FILE_TYPE_DIRECTORY", …) onto the short lowercase names Gamelib already
 // stores.
 func normaliseFileType(t string) string {
 	switch strings.ToUpper(t) {
@@ -1286,7 +1297,7 @@ func buildShellLine(cmd string, args []string) string {
 // callers actually need to pipe data.
 func wrapWithStdin(line, stdin string) string {
 	// Use a heredoc delimiter unlikely to appear in caller data.
-	const delim = "WEKNORA_STDIN_EOF"
+	const delim = "GAMELIB_STDIN_EOF"
 	// Escape lines containing the delimiter defensively.
 	safe := strings.ReplaceAll(stdin, delim, "")
 	return "cat <<'" + delim + "' | " + line + "\n" + safe + "\n" + delim
@@ -1387,6 +1398,13 @@ func normalizeCubeError(op string, err error) error {
 		case errors.As(err, &netErr):
 			kind = RemoteErrorKindUnavailable
 		}
+	}
+	// Cube's file List wraps a missing path as a plain error ("path not
+	// found" / "no such file"), not NotFoundError. A new session on a shared
+	// machine has no directory yet; listing it must stay NotFound so callers
+	// can treat the tree as empty instead of failing the turn.
+	if kind == RemoteErrorKindInternal && op == "ListDir" && isSDKNotFound(err) {
+		kind = RemoteErrorKindNotFound
 	}
 	kind = snapshotDeleteKind(op, kind, err.Error())
 	remoteErr := NewRemoteError(SandboxTypeCube, op, kind, err.Error(), err)
@@ -1544,6 +1562,20 @@ func (c *CubeRemoteClient) StartDesktopTTLRefresh(ctx context.Context, handle Re
 	startTerminalTTLRefresh(ctx, nil, ttl, func(rctx context.Context) error {
 		return sb.SetTimeout(rctx, ttl)
 	})
+}
+
+// KeepAlive moves the sandbox's idle timeout to ttl from now. Cube already
+// counts commands as activity; the explicit call keeps background work from
+// depending on which requests the control plane happens to count.
+func (c *CubeRemoteClient) KeepAlive(ctx context.Context, handle RemoteSandboxHandle, ttl time.Duration) error {
+	sb, err := cubeHandleSandbox("KeepAlive", handle)
+	if err != nil {
+		return err
+	}
+	if ttl <= 0 {
+		return nil
+	}
+	return sb.SetTimeout(ctx, ttl)
 }
 
 var (

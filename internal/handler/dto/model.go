@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/types"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // VendorRef identifies the vendor a set of model parameters belongs to.
@@ -177,17 +177,18 @@ func HasAllSecretExtras(provider, baseURL string, extra map[string]string) bool 
 // stripped along with every other field that could leak how a particular
 // tenant configured the upstream provider.
 type ModelResponse struct {
-	ID          string             `json:"id"`
+	ID          string             `json:"id" extensions:"x-agent=model_id"`
 	TenantID    uint64             `json:"tenant_id"`
-	Name        string             `json:"name"`
-	DisplayName string             `json:"display_name"`
-	Type        types.ModelType    `json:"type"`
-	Source      types.ModelSource  `json:"source"`
-	Description string             `json:"description"`
-	Parameters  ModelParametersDTO `json:"parameters"`
-	IsDefault   bool               `json:"is_default"`
-	IsBuiltin   bool               `json:"is_builtin"`
-	Status      types.ModelStatus  `json:"status"`
+	Name        string             `json:"name" extensions:"x-agent"`
+	DisplayName string             `json:"display_name" extensions:"x-agent"`
+	Type        types.ModelType    `json:"type" extensions:"x-agent"`
+	Source      types.ModelSource  `json:"source" extensions:"x-agent"`
+	Description string             `json:"description" extensions:"x-agent"`
+	Parameters  ModelParametersDTO `json:"parameters" extensions:"x-agent"`
+	IsDefault   bool               `json:"is_default" extensions:"x-agent"`
+	DefaultFor  []string           `json:"default_for,omitempty" extensions:"x-agent"`
+	IsBuiltin   bool               `json:"is_builtin" extensions:"x-agent"`
+	Status      types.ModelStatus  `json:"status" extensions:"x-agent"`
 	CreatedAt   time.Time          `json:"created_at"`
 	UpdatedAt   time.Time          `json:"updated_at"`
 	// Per-field "configured?" map. Omitted for builtin models unless the
@@ -196,20 +197,25 @@ type ModelResponse struct {
 	// Capabilities is the catalog view of the model. Chat models get the
 	// protocol, thinking levels and context window; embedding and rerank
 	// models get input modalities, including support for image input.
-	Capabilities *modelruntime.Capabilities `json:"capabilities,omitempty"`
+	Capabilities *modelruntime.Capabilities `json:"capabilities,omitempty" extensions:"x-agent,x-agent-detail"`
+	// Available is configuration availability, determined locally without upstream requests.
+	Available         bool   `json:"available"`
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
 }
 
 // ModelParametersDTO carries every parameter field EXCEPT the two secret
-// ones (APIKey, AppSecret). AppID is non-secret and stays — it's an account
-// identifier the WeKnora Cloud frontend renders. CustomHeaders is also kept
+// ones (APIKey, AppSecret). AppID is a non-secret account identifier.
+// CustomHeaders is also kept
 // (structural metadata, not a credential).
 type ModelParametersDTO struct {
-	BaseURL             string                    `json:"base_url"`
+	// BaseURL is empty for callers who may not view integration detail, and
+	// for builtin models; see NewModelResponse.
+	BaseURL             string                    `json:"base_url" extensions:"x-agent"`
 	InterfaceType       string                    `json:"interface_type"`
 	EmbeddingParameters types.EmbeddingParameters `json:"embedding_parameters"`
 	ParameterSize       string                    `json:"parameter_size"`
-	Provider            string                    `json:"provider"`
-	ExtraConfig         map[string]string         `json:"extra_config,omitempty"`
+	Provider            string                    `json:"provider" extensions:"x-agent"`
+	ExtraConfig         map[string]string         `json:"extra_config,omitempty" extensions:"x-agent,x-agent-detail,x-agent-keys=remote_model_name"`
 	CustomHeaders       map[string]string         `json:"custom_headers,omitempty"`
 	SupportsVision      bool                      `json:"supports_vision"`
 	ContextWindow       int                       `json:"context_window,omitempty"`
@@ -309,32 +315,38 @@ func NewModelResponse(ctx context.Context, m *types.Model) *ModelResponse {
 		}
 	}
 	var caps *modelruntime.Capabilities
-	switch m.Type {
-	case types.ModelTypeKnowledgeQA, types.ModelTypeVLLM, types.ModelTypeEmbedding, types.ModelTypeRerank:
-		if resolved, err := modelruntime.Resolve(modelruntime.Ref{
+	available, unavailableReason := true, ""
+	if m.Source == types.ModelSourceRemote {
+		resolved, err := modelruntime.Resolve(modelruntime.Ref{
 			Provider: m.Parameters.Provider, Model: m.Name, BaseURL: m.Parameters.BaseURL,
 			ModelType: m.Type, Extra: m.Parameters.ExtraConfig, Override: m.Parameters.Spec,
-		}); err == nil && m.Source == types.ModelSourceRemote {
+		})
+		if err != nil {
+			available, unavailableReason = false, err.Error()
+		} else {
 			c := resolved.Capabilities()
 			caps = &c
 		}
 	}
 	return &ModelResponse{
-		ID:           m.ID,
-		TenantID:     m.TenantID,
-		Name:         m.Name,
-		DisplayName:  m.DisplayName,
-		Type:         m.Type,
-		Source:       m.Source,
-		Description:  m.Description,
-		Parameters:   params,
-		IsDefault:    m.IsDefault,
-		IsBuiltin:    m.IsBuiltin,
-		Status:       m.Status,
-		CreatedAt:    m.CreatedAt,
-		UpdatedAt:    m.UpdatedAt,
-		Credentials:  creds,
-		Capabilities: caps,
+		ID:                m.ID,
+		TenantID:          m.TenantID,
+		Name:              m.Name,
+		DisplayName:       m.DisplayName,
+		Type:              m.Type,
+		Source:            m.Source,
+		Description:       m.Description,
+		Parameters:        params,
+		IsDefault:         m.IsDefault,
+		IsBuiltin:         m.IsBuiltin,
+		Status:            m.Status,
+		CreatedAt:         m.CreatedAt,
+		UpdatedAt:         m.UpdatedAt,
+		Credentials:       creds,
+		Capabilities:      caps,
+		Available:         available,
+		UnavailableReason: unavailableReason,
+		DefaultFor:        m.DefaultFor,
 	}
 }
 

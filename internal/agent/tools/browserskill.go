@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/browserskill"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/browserskill"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 type browserTaskManager interface {
@@ -35,8 +35,8 @@ type BrowserSkillTool struct {
 	blocked    atomic.Pointer[string]
 }
 
-// BrowserSkillScope names the caller's browser. A shared agent runs in its
-// owner's workspace, but the browser stays paired to the member who asked.
+// BrowserSkillScope binds the browser to the authenticated caller and tenant,
+// independently of the execution context.
 func BrowserSkillScope(ctx context.Context) browserskill.Scope {
 	caller := types.CallerFromContext(ctx)
 	return browserskill.Scope{Tenant: caller.TenantID, User: caller.UserID}

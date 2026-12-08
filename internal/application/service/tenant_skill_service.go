@@ -11,10 +11,10 @@ import (
 	"github.com/robfig/cron/v3"
 	"golang.org/x/sync/singleflight"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/common/redislock"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/common/redislock"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // skillImageLockLease bounds how long one install/remove may hold the config
@@ -117,6 +117,17 @@ type TenantSkillService struct {
 	// nothing to cancel, and StopSkill then only rewrites the stuck row.
 	runCancelMu sync.Mutex
 	runCancels  map[string]*skillRunCancel
+
+	// placer records the maintenance session's sandbox assignment. Nil keeps
+	// today's behaviour: the session row carries the pin and no assignment.
+	placer SessionPlacer
+}
+
+// WithPlacer attaches the allocation service. Without one, maintenance
+// sessions keep today's behaviour.
+func (s *TenantSkillService) WithPlacer(p SessionPlacer) *TenantSkillService {
+	s.placer = p
+	return s
 }
 
 // NewTenantSkillService wires the repositories and runtimes the install and
@@ -195,7 +206,7 @@ func (s *TenantSkillService) withSkillLock(ctx context.Context, key string, fn f
 }
 
 func skillImageLockKey(tenantID uint64, configID string) string {
-	return fmt.Sprintf("weknora-skill-image-lock:%d:%s", tenantID, configID)
+	return fmt.Sprintf("gamelib-skill-image-lock:%d:%s", tenantID, configID)
 }
 
 // clock is this service's time source. Tests inject one; a service built

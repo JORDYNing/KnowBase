@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -251,7 +251,7 @@ func TestGetPageBacklinkTitlesThroughRepository(t *testing.T) {
 		"deleted", "kb-1", "deleted", "Deleted title").Error)
 	repo := repository.NewWikiPageRepository(db)
 	h := &WikiPageHandler{
-		wikiService: service.NewWikiPageService(repo, nil, nil, nil, nil, nil),
+		wikiService: service.NewWikiPageService(repo, nil, nil, nil, nil),
 		kbService:   fakeWikiPageTitlesKBService{},
 	}
 	rec := httptest.NewRecorder()

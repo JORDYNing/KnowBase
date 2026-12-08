@@ -11,19 +11,19 @@ import (
 )
 
 // streamRawDumpDir returns the directory for per-stream raw packet dumps.
-// Enabled when WEKNORA_LLM_STREAM_RAW_DUMP_DIR is set, or when
-// WEKNORA_LLM_STREAM_RAW_DUMP=1 (defaults to ~/.weknora/investigate/llm-stream).
+// Enabled when GAMELIB_LLM_STREAM_RAW_DUMP_DIR is set, or when
+// GAMELIB_LLM_STREAM_RAW_DUMP=1 (defaults to ~/.gamelib/investigate/llm-stream).
 func streamRawDumpDir() string {
-	if dir := strings.TrimSpace(os.Getenv("WEKNORA_LLM_STREAM_RAW_DUMP_DIR")); dir != "" {
+	if dir := strings.TrimSpace(os.Getenv("GAMELIB_LLM_STREAM_RAW_DUMP_DIR")); dir != "" {
 		return dir
 	}
-	v := strings.TrimSpace(os.Getenv("WEKNORA_LLM_STREAM_RAW_DUMP"))
+	v := strings.TrimSpace(os.Getenv("GAMELIB_LLM_STREAM_RAW_DUMP"))
 	if v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes") {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return ""
 		}
-		return filepath.Join(home, ".weknora", "investigate", "llm-stream")
+		return filepath.Join(home, ".gamelib", "investigate", "llm-stream")
 	}
 	return ""
 }

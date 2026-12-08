@@ -8,20 +8,22 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	"github.com/Tencent/WeKnora/cli/internal/prompt"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/prompt"
 )
 
 // BuildRetryArgv assembles the directly-executable retry argv for a
-// confirmation-gated command: head (e.g. []string{"weknora","kb","update",id})
-// followed by each *changed* flag named in allow (as "--name", "value") in
-// pflag's visit order, plus a trailing "-y".
+// confirmation-gated command: head (e.g. []string{"gamelib","kb","update",id})
+// followed by each *changed* flag named in allow in pflag's visit order,
+// plus a trailing "-y".
 //
 // Slice-typed flags (StringSlice / StringArray) expand to repeated
 // "--name", "value" pairs so the argv is re-executable by shells and agents.
-// Scalar flags use f.Value.String(). Flags not in allow are skipped (callers
-// still exclude secrets / stdin-only values such as --api-key-stdin).
-// Replaces the per-command build*RetryCmd helpers.
+// Other scalar flags use f.Value.String() as "--name", "value". Bool flags
+// take no separate value and so are emitted as the single token
+// "--name=value" (see the NoOptDefVal branch below). Flags not in allow are
+// skipped (callers still exclude secrets / stdin-only values such as
+// --api-key-stdin). Replaces the per-command build*RetryCmd helpers.
 func BuildRetryArgv(c *cobra.Command, head []string, allow ...string) []string {
 	allowed := make(map[string]struct{}, len(allow))
 	for _, a := range allow {
@@ -30,6 +32,17 @@ func BuildRetryArgv(c *cobra.Command, head []string, allow ...string) []string {
 	parts := append([]string{}, head...)
 	c.Flags().Visit(func(f *pflag.Flag) {
 		if _, ok := allowed[f.Name]; !ok {
+			return
+		}
+		// A flag with NoOptDefVal (pflag sets it on every bool) takes its value
+		// from the flag token itself, never from the next argv element. Emitting
+		// `--name value` therefore leaves that value as a stray positional, which
+		// a command with ExactArgs rejects - and for `--name=false` the flag then
+		// falls back to its NoOptDefVal "true", silently inverting what the
+		// caller asked for. The single-token `--name=value` form is the only one
+		// pflag reads back the way the flag was registered.
+		if f.NoOptDefVal != "" {
+			parts = append(parts, "--"+f.Name+"="+f.Value.String())
 			return
 		}
 		// Expand multi-value flags as repeated --flag value pairs so retry_argv
@@ -75,7 +88,7 @@ func titleFirst(s string) string {
 // Pass n = total count of items about to be deleted.
 // action is the namespaced action verb (e.g. "doc.delete") for the risk envelope.
 // retryArgv is the directly-executable retry argv array
-// (e.g. []string{"weknora","doc","delete","a","b","-y"}); pass nil when no
+// (e.g. []string{"gamelib","doc","delete","a","b","-y"}); pass nil when no
 // clean retry argv is available.
 func ConfirmDestructiveBatch(p prompt.Prompter, yes, jsonOut bool, verb, what string, n int, action string, retryArgv []string) error {
 	if yes {
@@ -119,7 +132,7 @@ func ConfirmDestructiveBatch(p prompt.Prompter, yes, jsonOut bool, verb, what st
 // `yes` should be sourced from the persistent global -y/--yes flag.
 // action is the namespaced action verb (e.g. "kb.delete") for the risk envelope.
 // retryArgv is the directly-executable retry argv array
-// (e.g. []string{"weknora","kb","delete","kb_x","-y"}); pass nil when no
+// (e.g. []string{"gamelib","kb","delete","kb_x","-y"}); pass nil when no
 // clean retry argv is available.
 func ConfirmDestructive(p prompt.Prompter, yes, jsonOut bool, verb, what, id, action string, retryArgv []string) error {
 	return confirmGated(p, yes, jsonOut, verb, what, id, action, RiskDestructive, retryArgv)

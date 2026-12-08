@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/models"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // AuthStyle names how a vendor expects credentials.
@@ -24,7 +24,7 @@ const (
 	AuthGoogleAPIKey AuthStyle = "x-goog-api-key"
 	// AuthNone sends nothing (local deployments).
 	AuthNone AuthStyle = "none"
-	// AuthSigned delegates to the vendor's Signer hook (WeKnora Cloud).
+	// AuthSigned delegates to the vendor's Signer hook (provider-specific APIs).
 	AuthSigned AuthStyle = "signed"
 )
 
@@ -208,6 +208,12 @@ type Definition struct {
 	Validate func(cfg *Config) error
 	// Headers are static headers sent on every request (vendor betas).
 	Headers map[string]string
+	// OverlayHeaderKeys marks header names injected from deployment overlays
+	// (config/models.json). Because overlays may carry env-interpolated secrets,
+	// these headers are only attached when BaseURL matches the vendor's
+	// configured default origin (unlike built-in protocol headers such as
+	// X-Pinecone-Api-Version).
+	OverlayHeaderKeys map[string]bool
 	// DefaultAPIKey is a deployment-level key from config/models.json used
 	// when the model row stores none.
 	DefaultAPIKey string

@@ -1,19 +1,13 @@
 <template>
   <div class="tenant-members">
-    <!-- Section header. The (i) permission speed-look popover lives
-         next to the title so it reads as meta-info about *this
-         section*. The audit-log entry sits on the right of the header
-         row — secondary navigation that opens the audit drawer; gated
-         to Admin+ so non-managers don't see a button they can't use. -->
     <div class="section-header">
       <div class="section-header-row">
         <div class="section-header-titlewrap">
           <h2>{{ $t('tenantMember.title') }}</h2>
-          <t-popup placement="bottom-start" trigger="hover" overlay-class-name="wk-popover permissions-popup-overlay"
+          <t-popup placement="bottom-left" trigger="hover" show-arrow overlay-class-name="wk-popover permissions-popup-overlay"
             :overlay-inner-style="permissionsPopupInnerStyle">
-            <button type="button" class="permissions-trigger-btn" :aria-label="$t('tenantMember.permissions.title')"
-              :title="$t('tenantMember.permissions.iconHint')">
-              <t-icon name="info-circle" size="16px" />
+            <button type="button" class="permissions-trigger-btn" :aria-label="$t('tenantMember.permissions.title')">
+              <t-icon name="help-circle" size="16px" />
             </button>
             <template #content>
               <div class="permissions-compact permissions-compact--popover">
@@ -40,10 +34,8 @@
               </div>
             </template>
           </t-popup>
-          <!-- Audit log entry sits inline with the title: title (i)
-               [审计日志]. Keeping all section-level affordances on the
-               left edge avoids the "lonely right-aligned button"
-               pattern in narrow settings panels. -->
+        </div>
+        <div class="members-header-actions">
           <t-button v-if="canViewAudit" variant="text" size="small" class="header-audit-btn" @click="openAuditDrawer">
             <template #icon><t-icon name="history" /></template>
             {{ $t('tenantMember.audit.tabLabel') }}
@@ -55,125 +47,10 @@
       </p>
     </div>
 
+    <TenantJoinRequests :tenant-id="activeTenantId" :current-role="currentRole" @reviewed="loadMembers" />
+
     <div class="members-tab-layout">
-      <!-- Toolbar 已被并入「空间成员」列表头：搜索框紧贴列表头右
-           侧，邀请按钮再往右一个图标位，所有「针对这张列表」的控
-           件聚到同一行，独立 toolbar 不复存在。 -->
-
-      <!-- Pending invitations. Shown only to managers because the
-               viewer/contributor roles don't have an action surface
-               here. Even when empty we still render the header so
-               operators get a stable "is there anything pending?"
-               affordance after they hit "Send invitation". -->
-      <div v-if="canManage" class="pending-invitations-section">
-        <div class="pending-invitations-header">
-          <div class="pending-invitations-titlewrap">
-            <span class="pending-invitations-title">
-              {{ $t('tenantInvitation.pendingSectionTitle') }}
-            </span>
-            <!-- Same count-badge style as the «空间成员» list header
-                 so the two list titles read at parity. -->
-            <span class="members-list-count-badge">{{ invitationsTotal }}</span>
-          </div>
-          <span class="pending-invitations-desc">
-            {{ $t('tenantInvitation.pendingSectionDesc', { days: INVITATION_TTL_DAYS }) }}
-          </span>
-        </div>
-        <div v-if="invitationsLoading" class="loading-inline">
-          <t-loading size="small" />
-          <span>{{ $t('tenantMember.loading') }}</span>
-        </div>
-        <div v-else-if="invitationsError" class="error-inline">
-          <t-alert theme="error" :message="invitationsError">
-            <template #operation>
-              <t-button size="small" @click="loadInvitations">{{ $t('tenantMember.retry') }}</t-button>
-            </template>
-          </t-alert>
-        </div>
-        <div v-else-if="invitationsTotal === 0" class="pending-invitations-empty">
-          {{ $t('tenantInvitation.pendingEmpty') }}
-        </div>
-        <div v-else class="data-table-shell data-table-shell--with-footer pending-invitations-table">
-          <div class="data-table-shell__scroll">
-            <t-table row-key="id" :data="invitations" :columns="invitationColumns" size="medium" hover>
-              <template #invitee="{ row }">
-                <div class="member-cell">
-                  <template v-if="row.is_share_link">
-                    <span class="member-name share-link-title">
-                      <t-icon name="link" size="14px" />
-                      {{ $t('tenantInvitation.shareLink.cellTitle') }}
-                    </span>
-                    <span class="member-email">
-                      {{ (row.accepted_count ?? 0) > 0
-                        ? $t('tenantInvitation.shareLink.cellAccepted', { count: row.accepted_count })
-                        : $t('tenantInvitation.shareLink.cellEmpty') }}
-                    </span>
-                  </template>
-                  <template v-else>
-                    <span class="member-name">{{ inviteePrimary(row) }}</span>
-                    <span v-if="row.invitee_email && row.invitee_name" class="member-email">{{ row.invitee_email
-                      }}</span>
-                  </template>
-                </div>
-              </template>
-              <template #role="{ row }">
-                <t-tag :theme="roleTagTheme(row.role)" size="small">
-                  {{ $t('tenantMember.role.' + row.role) }}
-                </t-tag>
-              </template>
-              <template #inviter="{ row }">
-                <span>{{ inviterPrimary(row) }}</span>
-              </template>
-              <template #expires_at="{ row }">{{ formatDate(row.expires_at) }}</template>
-              <template #status="{ row }">
-                <t-tag :theme="invitationStatusTheme(row.status)" size="small">
-                  {{ row.is_share_link && row.status === 'pending'
-                    ? $t('tenantInvitation.status.shareLinkActive')
-                    : $t('tenantInvitation.status.' + row.status) }}
-                </t-tag>
-              </template>
-              <template #actions="{ row }">
-                <!-- Per-row "copy link" for active share-link rows.
-                     Icon-only with tooltip so two actions ("copy" +
-                     "revoke") fit inside the actions column without
-                     clipping; the full label was too wide. -->
-                <t-tooltip v-if="row.status === 'pending' && row.invite_url"
-                  :content="$t('tenantInvitation.copyLink')" placement="top">
-                  <t-button shape="square" variant="text" size="small"
-                    @click="copyText(absoluteInviteURL(row.invite_url))">
-                    <template #icon><t-icon name="copy" /></template>
-                  </t-button>
-                </t-tooltip>
-                <!-- Inline popconfirm anchored to the revoke button.
-                       Avoids spawning a top-level modal for a simple
-                       yes/no decision; the popover stays inside the
-                       table cell so the user keeps spatial context. -->
-                <t-popconfirm v-if="row.status === 'pending'" theme="warning"
-                  :content="row.is_share_link
-                    ? $t('tenantInvitation.shareLink.revokeConfirm')
-                    : $t('tenantInvitation.revoke.confirmBody', {
-                        email: row.invitee_email || row.invitee_user_id,
-                      })"
-                  :confirm-btn="{ content: $t('tenantInvitation.revoke.confirm'), theme: 'danger' }"
-                  :cancel-btn="$t('common.cancel')" placement="left" @confirm="doRevokeInvitation(row)">
-                  <t-tooltip :content="$t('tenantInvitation.revoke.button')" placement="top">
-                    <t-button theme="danger" shape="square" variant="text" size="small">
-                      <template #icon><t-icon name="close" /></template>
-                    </t-button>
-                  </t-tooltip>
-                </t-popconfirm>
-              </template>
-            </t-table>
-          </div>
-          <div v-if="invitationsTotal > 0" class="data-table-shell__pager">
-            <t-pagination v-model="invitationsPage" v-model:page-size="invitationsPageSize" :total="invitationsTotal"
-              size="small" show-jumper show-page-number show-page-size
-              :page-size-options="INVITATIONS_PAGE_SIZE_OPTIONS" @change="onInvitationsPageChange" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Member list. 列表头（标题 / 计数 / 搜索框 / 邀请按钮）始终
+      <!-- Member list. 列表头（标题 / 计数 / 搜索框）始终
            渲染，loading / error / empty / 表格作为下方的内容状态切换。
            这样搜索时输入框不会被卸载，避免焦点丢失与页面抖动。 -->
       <div class="members-list-wrap">
@@ -188,113 +65,6 @@
                 <template #prefix-icon><t-icon name="search" /></template>
               </t-input>
             </div>
-            <t-popup v-if="canManage" v-model="invitePopupVisible" trigger="click" placement="bottom-end"
-              destroy-on-close overlay-class-name="wk-popover wk-popover--form member-invite-popup-overlay">
-              <t-button theme="primary" variant="outline" shape="square" size="small" class="members-list-add-btn"
-                :title="$t('tenantMember.add.button')" :aria-label="$t('tenantMember.add.button')">
-                <template #icon><t-icon name="user-add" /></template>
-              </t-button>
-              <template #content>
-                <div class="member-invite-popup-inner" @click.stop>
-                  <div class="member-invite-popup-title">
-                    {{
-                      addDialogStep === 'form'
-                        ? $t('tenantMember.add.dialogTitle')
-                        : $t('tenantInvitation.confirmInviteTitle')
-                    }}
-                  </div>
-                  <t-form v-if="addDialogStep === 'form'" ref="addFormRef" :data="addForm" :rules="addFormRules"
-                    :label-width="80" class="member-invite-form">
-                    <t-form-item :label="$t('tenantMember.add.emailLabel')" name="email">
-                      <t-input v-model="addForm.email" :placeholder="$t('tenantMember.add.emailPlaceholder')"
-                        clearable />
-                    </t-form-item>
-                    <t-form-item :label="$t('tenantMember.add.roleLabel')" name="role">
-                      <t-select v-model="addForm.role" :options="roleOptions" :popup-props="roleSelectPopupProps" />
-                    </t-form-item>
-                  </t-form>
-                  <div v-else class="invite-confirm-body">
-                    {{ $t('tenantInvitation.confirmInviteBody', {
-                      email: addConfirmEmail,
-                      role: addConfirmRoleLabel,
-                    }) }}
-                  </div>
-                  <div class="invite-popup-footer">
-                    <t-button v-if="addDialogStep === 'form'" variant="outline" :disabled="adding"
-                      @click="invitePopupVisible = false">
-                      {{ $t('common.cancel') }}
-                    </t-button>
-                    <t-button v-else variant="outline" :disabled="adding" @click="goBackToForm">
-                      {{ $t('common.back') }}
-                    </t-button>
-                    <t-button theme="primary" :loading="adding" @click="submitAdd">
-                      {{ dialogConfirmLabel }}
-                    </t-button>
-                  </div>
-                </div>
-              </template>
-            </t-popup>
-            <!-- Share-link generator. Sits next to the invite-by-email
-                 popup so the two flows live side-by-side: "I know who"
-                 (email input) vs "I don't" (one link, group chat). -->
-            <t-popup v-if="canManage" v-model="shareLinkPopupVisible" trigger="click" placement="bottom-end"
-              destroy-on-close overlay-class-name="wk-popover wk-popover--form member-invite-popup-overlay">
-              <t-button theme="default" variant="outline" shape="square" size="small" class="members-list-add-btn"
-                :title="$t('tenantInvitation.shareLink.button')"
-                :aria-label="$t('tenantInvitation.shareLink.button')">
-                <template #icon><t-icon name="link" /></template>
-              </t-button>
-              <template #content>
-                <div class="member-invite-popup-inner" @click.stop>
-                  <div class="member-invite-popup-title">
-                    {{
-                      shareLinkResult
-                        ? $t('tenantInvitation.shareLink.resultTitle')
-                        : $t('tenantInvitation.shareLink.dialogTitle')
-                    }}
-                  </div>
-                  <div v-if="!shareLinkResult" class="member-invite-form">
-                    <p class="invite-confirm-body">
-                      {{ $t('tenantInvitation.shareLink.description', { days: INVITATION_TTL_DAYS }) }}
-                    </p>
-                    <t-form :data="shareLinkForm" :label-width="80">
-                      <t-form-item :label="$t('tenantMember.add.roleLabel')" name="role">
-                        <t-select v-model="shareLinkForm.role" :options="roleOptions"
-                          :popup-props="roleSelectPopupProps" />
-                      </t-form-item>
-                    </t-form>
-                  </div>
-                  <div v-else class="share-link-result">
-                    <p class="invite-confirm-body">
-                      {{ $t('tenantInvitation.shareLink.resultBody') }}
-                    </p>
-                    <div class="share-link-row">
-                      <input class="share-link-row__input"
-                        :value="absoluteInviteURL(shareLinkResult.invite_url || '')"
-                        readonly @click="($event.target as HTMLInputElement).select()" />
-                      <t-button size="small" theme="primary" variant="outline"
-                        @click="copyText(absoluteInviteURL(shareLinkResult.invite_url || ''))">
-                        <template #icon><t-icon name="copy" /></template>
-                        {{ $t('tenantInvitation.copyLink') }}
-                      </t-button>
-                    </div>
-                  </div>
-                  <div class="invite-popup-footer">
-                    <t-button v-if="!shareLinkResult" variant="outline" :disabled="creatingShareLink"
-                      @click="shareLinkPopupVisible = false">
-                      {{ $t('common.cancel') }}
-                    </t-button>
-                    <t-button v-else variant="outline" @click="shareLinkPopupVisible = false">
-                      {{ $t('common.close') }}
-                    </t-button>
-                    <t-button v-if="!shareLinkResult" theme="primary" :loading="creatingShareLink"
-                      @click="submitShareLink">
-                      {{ $t('tenantInvitation.shareLink.generate') }}
-                    </t-button>
-                  </div>
-                </div>
-              </template>
-            </t-popup>
           </div>
         </div>
         <div v-if="loading && members.length === 0" class="loading-inline">
@@ -316,7 +86,7 @@
         </div>
         <div v-else class="data-table-shell data-table-shell--with-footer">
           <div class="data-table-shell__scroll">
-            <t-table row-key="user_id" :data="members" :columns="columns" size="medium" hover stripe :loading="loading">
+            <t-table row-key="user_id" :data="members" :columns="columns" size="medium" hover :loading="loading">
               <template #member="{ row }">
                 <div class="member-cell">
                   <span class="member-name">{{ memberPrimary(row) }}</span>
@@ -325,9 +95,19 @@
               </template>
               <template #role="{ row }">
                 <div class="role-cell">
-                  <t-select v-if="canManage && row.user_id !== currentUserId" :model-value="row.role"
-                    class="member-role-select" size="small" :popup-props="roleSelectPopupProps"
+                  <!-- Role edits on the current user's own row are allowed.
+                       Backend UpdateRole already rejects demoting the last
+                       Owner (409 / ErrLastOwner); the previous
+                       `row.user_id !== currentUserId` guard blocked the
+                       common "promote B, then demote myself to Admin and
+                       stay" ownership handoff even when another Owner
+                       already exists. Remove stays gated below — leaving
+                       the space is TenantInfo's leave flow. -->
+                  <t-select v-if="canManage" :model-value="row.role"
+                    class="member-role-select" :borderless="true" :popup-props="roleSelectPopupProps"
+                    :aria-label="`${memberPrimary(row)} · ${$t('tenantMember.columns.role')}`"
                     @change="(val: string) => onRoleChange(row, val)">
+                    <template #prefixIcon><t-icon :name="roleIcon(row.role)" size="14px" /></template>
                     <t-option v-for="opt in roleOptions" :key="opt.value" :value="opt.value" :label="opt.label">
                       <span class="role-option">
                         <t-icon :name="roleIcon(opt.value)" class="role-option-icon" />
@@ -335,9 +115,10 @@
                       </span>
                     </t-option>
                   </t-select>
-                  <t-tag v-else :theme="roleTagTheme(row.role)" size="small">
+                  <span v-else class="member-role-label">
+                    <t-icon :name="roleIcon(row.role)" size="14px" />
                     {{ $t('tenantMember.role.' + row.role) }}
-                  </t-tag>
+                  </span>
                 </div>
               </template>
               <template #joined_at="{ row }">{{ formatDate(row.joined_at) }}</template>
@@ -360,7 +141,7 @@
           </div>
           <div v-if="membersTotal > 0" class="data-table-shell__pager">
             <t-pagination v-model="membersPage" v-model:page-size="membersPageSize" :total="membersTotal" size="small"
-              show-jumper show-page-number show-page-size :page-size-options="MEMBERS_PAGE_SIZE_OPTIONS"
+              :show-jumper="false" show-page-number :show-page-size="membersTotal > 10" :page-size-options="MEMBERS_PAGE_SIZE_OPTIONS"
               @change="onMembersPageChange" />
           </div>
         </div>
@@ -504,11 +285,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import SettingDrawer from '@/components/settings/SettingDrawer.vue'
-import { copyWithToast } from '@/utils/clipboard'
+import TenantJoinRequests from './TenantJoinRequests.vue'
 import { useAuthStore } from '@/stores/auth'
 import { AUDIT_ACTION_I18N_ROOTS } from '@/i18n/auditActionRegistry'
 import { auditActionLabel } from '@/i18n/auditActionLabel'
@@ -519,13 +300,6 @@ import {
   type TenantMember,
   type TenantRole,
 } from '@/api/tenant/members'
-import {
-  listTenantInvitations,
-  createInvitation,
-  createInviteLink,
-  revokeInvitation,
-  type TenantInvitation,
-} from '@/api/tenant/invitations'
 import {
   listAuditLog,
   type AuditLog,
@@ -550,53 +324,23 @@ const permissionsPopupInnerStyle = {
 const members = ref<TenantMember[]>([])
 const loading = ref(false)
 const error = ref('')
-const adding = ref(false)
-/** 邀请流程：锚在列表头「+」按钮旁的弹出层（非居中模态）。 */
-const invitePopupVisible = ref(false)
-// share-link generator state (separate popup next to the email
-// invite). shareLinkResult is non-null after a successful create —
-// the popup then switches into "here's your link, copy it" mode.
-const shareLinkPopupVisible = ref(false)
-const shareLinkForm = reactive<{ role: TenantRole }>({ role: 'contributor' })
-const creatingShareLink = ref(false)
-const shareLinkResult = ref<TenantInvitation | null>(null)
-// Two-step invite inside the popup: 'form' renders the email/role inputs;
-// 'confirm' swaps the body for an in-place summary; primary CTA toggles label.
-const addDialogStep = ref<'form' | 'confirm'>('form')
-const addFormRef = ref<any>(null)
 const searchQuery = ref('')
 /** 已应用到服务端筛选的检索词（相对输入框防抖） */
 const memberSearchQ = ref('')
+const MEMBER_SEARCH_DEBOUNCE_MS = 320
+const DEFAULT_MEMBERS_PAGE_SIZE = 20
 let memberSearchDebounceTimer: number | undefined
+let membersRequestSeq = 0
+let membersDisposed = false
 
 const membersTotal = ref(0)
 const membersPage = ref(1)
-const membersPageSize = ref(20)
-
-const invitationsTotal = ref(0)
-const invitationsPage = ref(1)
-const invitationsPageSize = ref(20)
+const membersPageSize = ref(DEFAULT_MEMBERS_PAGE_SIZE)
 
 /** 历次分页载荷里见过的成员展示字段，补齐审计表里不在当前页的 user id */
 const memberDisplayByUserId = reactive<Record<string, { username?: string; email?: string }>>({})
 
-// Pending invitations live alongside members but in a distinct section
-// at the top of the Members tab — they're "people we've asked to
-// join but haven't yet accepted", and conflating them with the
-// authoritative roster would mislead an Owner trying to see who
-// actually has access. The load happens on the same trigger as the
-// members fetch so the screen renders both at once.
-const invitations = ref<TenantInvitation[]>([])
-const invitationsLoading = ref(false)
-const invitationsError = ref('')
-// Invitation TTL is mirrored from the backend constant
-// (defaultInvitationTTL in tenant_invitation.go). Kept as a UI string
-// for the section description; the authoritative number comes from
-// the server's expires_at on each row.
-const INVITATION_TTL_DAYS = 7
-
 const MEMBERS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
-const INVITATIONS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
 
 // Audit log moved out of t-tabs into a right-side drawer; this flag
 // controls its visibility. Default closed — most operators come here
@@ -622,15 +366,6 @@ const auditScrollRoot = ref<HTMLElement | null>(null)
 const auditLoadSentinelEl = ref<HTMLElement | null>(null)
 let auditScrollObserver: IntersectionObserver | null = null
 
-// Add dialog model — reset on each open. Default role is contributor:
-// inviting a fresh member with viewer is too restrictive for the
-// expected "let them collaborate on KBs" use case, and admin/owner
-// should be a deliberate promote step after the user accepts.
-const addForm = reactive<{ email: string; role: TenantRole }>({
-  email: '',
-  role: 'contributor',
-})
-
 // Role-aware gates. The server enforces every mutation; UI gates here
 // are presentational only, matching the security note in stores/auth.ts.
 const currentRole = computed<TenantRole | ''>(() => (authStore.currentTenantRole || '') as TenantRole | '')
@@ -645,6 +380,7 @@ const canManage = computed(
 // Admin+ (and cross-tenant superusers) can view the audit log. Mirrors
 // the server's g.Admin() guard on /tenants/:id/audit-log so we don't
 // render a tab that would just 403.
+
 const canViewAudit = computed(
   () =>
     currentRole.value === 'owner' ||
@@ -723,8 +459,8 @@ function roleMatrixIcon(role: TenantRole): string {
 }
 
 const columns = computed(() => [
-  { colKey: 'member', title: t('tenantMember.columns.member'), ellipsis: true, minWidth: 132 },
-  { colKey: 'role', title: t('tenantMember.columns.role'), width: 128 },
+  { colKey: 'member', title: t('tenantMember.columns.member'), ellipsis: true, minWidth: 230 },
+  { colKey: 'role', title: t('tenantMember.columns.role'), width: 168 },
   { colKey: 'joined_at', title: t('tenantMember.columns.joinedAt'), width: 154 },
   { colKey: 'actions', title: t('tenantMember.columns.operations'), width: 88, align: 'left' },
 ])
@@ -738,14 +474,6 @@ function memberSecondary(row: { username?: string; email?: string }) {
   const mail = row.email?.trim()
   if (name && mail) return mail
   return ''
-}
-
-const addFormRules = {
-  email: [
-    { required: true, message: t('tenantMember.errors.emailRequired'), trigger: 'blur' },
-    { email: true, message: t('tenantMember.errors.emailFormat'), trigger: 'blur' },
-  ],
-  role: [{ required: true, message: t('tenantMember.errors.roleRequired'), trigger: 'change' }],
 }
 
 // Pretty role tag colour: Owner stands out, Admin is warning, the rest
@@ -793,26 +521,66 @@ function rememberMembersForAudit(rows: TenantMember[]) {
   }
 }
 
+/** 取消尚未发送的成员搜索；已发出的请求由序号校验丢弃迟到响应。 */
+function cancelMemberSearchDebounce() {
+  window.clearTimeout(memberSearchDebounceTimer)
+  memberSearchDebounceTimer = undefined
+}
+
+/** 输入或空间变化后，立即清除不再属于当前视图的列表状态。 */
+function invalidateMembersRequest() {
+  membersRequestSeq += 1
+  cancelMemberSearchDebounce()
+  members.value = []
+  membersTotal.value = 0
+  error.value = ''
+  loading.value = false
+}
+
+/** 仅当前空间、检索词和分页对应的请求可以更新成员列表。 */
 async function loadMembers() {
-  if (!activeTenantId.value) {
-    return
+  const tenantId = activeTenantId.value
+  if (membersDisposed || !tenantId) return
+
+  const rawQuery = searchQuery.value
+  const query = rawQuery.trim()
+  // 重试或分页恰好遇到防抖时，直接应用最新输入，避免再补发一次旧条件查询。
+  if (memberSearchDebounceTimer !== undefined || memberSearchQ.value !== query) {
+    membersPage.value = 1
   }
+  cancelMemberSearchDebounce()
+  memberSearchQ.value = query
+  const requestSeq = ++membersRequestSeq
+  const page = membersPage.value
+  const pageSize = membersPageSize.value
+  const ownsRequest = () => !membersDisposed
+    && requestSeq === membersRequestSeq
+    && tenantId === activeTenantId.value
+    && rawQuery === searchQuery.value
+    && query === memberSearchQ.value
+  // 分页组件可能先更新 v-model，下一拍才触发 change；这段间隙也不能接收旧响应。
+  const matchesRequest = () => ownsRequest()
+    && page === membersPage.value
+    && pageSize === membersPageSize.value
+  let responseAccepted = false
+
   loading.value = true
   error.value = ''
   try {
-    const resp = await listMembers(activeTenantId.value, {
-      page: membersPage.value,
-      page_size: membersPageSize.value,
-      q: memberSearchQ.value || undefined,
+    const resp = await listMembers(tenantId, {
+      page,
+      page_size: pageSize,
+      q: query || undefined,
     })
+    if (!matchesRequest()) return
+    responseAccepted = true
     if (resp.success && resp.data) {
       const total = resp.data.total ?? 0
-      const ps = resp.data.page_size ?? membersPageSize.value
+      const ps = resp.data.page_size ?? pageSize
       const safePs = Math.max(1, ps)
       const maxPage = Math.max(1, Math.ceil(total / safePs))
-      if (membersPage.value > maxPage) {
+      if (page > maxPage) {
         membersPage.value = maxPage
-        loading.value = false
         await loadMembers()
         return
       }
@@ -829,9 +597,14 @@ async function loadMembers() {
       error.value = resp.message || t('tenantMember.errors.generic')
     }
   } catch (err: any) {
+    if (!matchesRequest()) return
+    responseAccepted = true
     error.value = err?.message || t('tenantMember.errors.generic')
   } finally {
-    loading.value = false
+    // 已接收的响应可以校正分页；旧请求或页码回退前的父请求不能结束新请求的 loading。
+    if (ownsRequest() && (responseAccepted || matchesRequest())) {
+      loading.value = false
+    }
   }
 }
 
@@ -840,129 +613,23 @@ function onMembersPageChange() {
 }
 
 watch(searchQuery, () => {
-  if (!activeTenantId.value) return
-  window.clearTimeout(memberSearchDebounceTimer)
+  // 同一拍内清空再输入同词也要使旧查询失效，不能等防抖结束才递增序号。
+  invalidateMembersRequest()
+  if (membersDisposed || !activeTenantId.value) return
+  const scheduledSeq = membersRequestSeq
   memberSearchDebounceTimer = window.setTimeout(() => {
+    if (membersDisposed || scheduledSeq !== membersRequestSeq) return
+    memberSearchDebounceTimer = undefined
     memberSearchQ.value = searchQuery.value.trim()
     membersPage.value = 1
-    loadMembers()
-  }, 320)
+    void loadMembers()
+  }, MEMBER_SEARCH_DEBOUNCE_MS)
+}, { flush: 'sync' })
+
+onBeforeUnmount(() => {
+  membersDisposed = true
+  invalidateMembersRequest()
 })
-
-// ---- Pending invitations ------------------------------------------------
-
-const invitationColumns = computed(() => [
-  { colKey: 'invitee', title: t('tenantInvitation.columns.invitee'), ellipsis: true, minWidth: 160 },
-  { colKey: 'role', title: t('tenantInvitation.columns.role'), width: 110 },
-  { colKey: 'inviter', title: t('tenantInvitation.columns.inviter'), ellipsis: true, minWidth: 140 },
-  { colKey: 'expires_at', title: t('tenantInvitation.columns.expiresAt'), width: 160 },
-  { colKey: 'status', title: t('tenantInvitation.columns.status'), width: 100 },
-  ...(canManage.value
-    ? [{ colKey: 'actions', title: t('tenantInvitation.columns.operations'), width: 120, align: 'left' as const }]
-    : []),
-])
-
-function invitationStatusTheme(s: TenantInvitation['status']): 'primary' | 'success' | 'warning' | 'danger' | 'default' {
-  switch (s) {
-    case 'pending':
-      return 'primary'
-    case 'accepted':
-      return 'success'
-    case 'declined':
-    case 'revoked':
-      return 'warning'
-    case 'expired':
-      return 'danger'
-    default:
-      return 'default'
-  }
-}
-
-function inviteePrimary(row: TenantInvitation): string {
-  return row.invitee_name?.trim() || row.invitee_email?.trim() || row.invitee_user_id
-}
-
-function inviterPrimary(row: TenantInvitation): string {
-  return row.inviter_name?.trim() || row.inviter_email?.trim() || row.invited_by || '—'
-}
-
-// loadInvitations is called from the same trigger as loadMembers so
-// the Members tab can render the pending section without an extra
-// round-trip latency budget. canManage gates the fetch — viewers /
-// contributors / admins-without-management see no pending section at
-// all (the route returns 200 but listing pending invites to those
-// roles would be UX noise; the route layer is Viewer+ for the read
-// itself).
-async function loadInvitations() {
-  if (!activeTenantId.value || !canManage.value) {
-    invitations.value = []
-    invitationsTotal.value = 0
-    return
-  }
-  invitationsLoading.value = true
-  invitationsError.value = ''
-  try {
-    const resp = await listTenantInvitations(activeTenantId.value, {
-      page: invitationsPage.value,
-      page_size: invitationsPageSize.value,
-    })
-    if (resp.success && resp.data) {
-      const total = resp.data.total ?? 0
-      const ps = resp.data.page_size ?? invitationsPageSize.value
-      const safePs = Math.max(1, ps)
-      const maxPage = Math.max(1, Math.ceil(total / safePs))
-      if (invitationsPage.value > maxPage) {
-        invitationsPage.value = maxPage
-        invitationsLoading.value = false
-        await loadInvitations()
-        return
-      }
-      invitations.value = resp.data.invitations ?? []
-      invitationsTotal.value = total
-      if (typeof resp.data.page === 'number' && resp.data.page > 0) {
-        invitationsPage.value = resp.data.page
-      }
-      if (typeof resp.data.page_size === 'number' && resp.data.page_size > 0) {
-        invitationsPageSize.value = resp.data.page_size
-      }
-    } else {
-      invitationsError.value = resp.message || t('tenantInvitation.errors.generic')
-    }
-  } catch (err: any) {
-    invitationsError.value = err?.message || t('tenantInvitation.errors.generic')
-  } finally {
-    invitationsLoading.value = false
-  }
-}
-
-function onInvitationsPageChange() {
-  void loadInvitations()
-}
-
-// doRevokeInvitation is wired to the t-popconfirm @confirm event in
-// the table template. The popconfirm itself owns the yes/no surface,
-// so this function is the post-confirmation action only — no nested
-// modal. Errors surface as toasts and the row stays in place for retry.
-async function doRevokeInvitation(row: TenantInvitation) {
-  try {
-    const resp = await revokeInvitation(activeTenantId.value, row.id)
-    if (resp.success) {
-      await loadInvitations()
-      MessagePlugin.success(t('tenantInvitation.revoke.success'))
-    } else {
-      MessagePlugin.error(resp.message || t('tenantInvitation.errors.generic'))
-    }
-  } catch (err: any) {
-    const status = err?.status
-    if (status === 404) {
-      MessagePlugin.error(t('tenantInvitation.errors.notFound'))
-    } else if (status === 409) {
-      MessagePlugin.error(err?.message || t('tenantInvitation.errors.notPending'))
-    } else {
-      MessagePlugin.error(err?.message || t('tenantInvitation.errors.generic'))
-    }
-  }
-}
 
 // ---- Audit-log helpers --------------------------------------------------
 
@@ -1233,137 +900,6 @@ watch(
 
 onUnmounted(() => detachAuditInfiniteScroll())
 
-watch(invitePopupVisible, (open) => {
-  if (!open) return
-  addForm.email = ''
-  addForm.role = 'contributor'
-  addDialogStep.value = 'form'
-})
-
-// Share-link popup: re-init on every open so the operator never sees
-// the previous result on a fresh click.
-watch(shareLinkPopupVisible, (open) => {
-  if (!open) return
-  shareLinkForm.role = 'contributor'
-  shareLinkResult.value = null
-})
-
-// absoluteInviteURL turns the backend's potentially-host-relative
-// invite_url into a copy-friendly absolute URL. The backend returns
-// "/register?token=…" when FRONTEND_BASE_URL is unset (the typical
-// case); the SPA is best-positioned to know its own origin.
-function absoluteInviteURL(raw: string): string {
-  if (!raw) return ''
-  if (/^https?:\/\//i.test(raw)) return raw
-  const origin = (typeof window !== 'undefined' && window.location && window.location.origin) || ''
-  return raw.startsWith('/') ? origin + raw : origin + '/' + raw
-}
-
-async function copyText(text: string) {
-  await copyWithToast(text, 'tenantInvitation.copied', 'tenantInvitation.copyFailed')
-}
-
-async function submitShareLink() {
-  creatingShareLink.value = true
-  try {
-    const resp = await createInviteLink(activeTenantId.value, { role: shareLinkForm.role })
-    if (!resp.success || !resp.data) {
-      MessagePlugin.error(resp.message || t('tenantInvitation.errors.generic'))
-      return
-    }
-    shareLinkResult.value = resp.data
-    invitationsPage.value = 1
-    await loadInvitations()
-  } catch (err: any) {
-    MessagePlugin.error(err?.message || t('tenantInvitation.errors.generic'))
-  } finally {
-    creatingShareLink.value = false
-  }
-}
-
-// Live display strings for the in-place confirm step. Recomputed
-// every time the user goes Back, tweaks the form, and re-advances —
-// the summary always mirrors the current form state.
-const addConfirmEmail = computed(() => addForm.email.trim())
-const addConfirmRoleLabel = computed(() => t('tenantMember.role.' + addForm.role))
-
-// submitAdd is wired to the popup footer primary CTA. On step='form' it
-// validates and swaps to summary; on step='confirm' it fires the API.
-// With auto-accept the action is a direct add, so we skip the invitation
-// confirm step entirely and fire the API right after validation.
-async function submitAdd() {
-  if (addDialogStep.value === 'form') {
-    const valid = await addFormRef.value?.validate?.()
-    if (valid !== true) return
-    if (authStore.autoAcceptInvitation) {
-      await sendInvitation(addForm.email.trim(), addForm.role)
-      return
-    }
-    addDialogStep.value = 'confirm'
-    return
-  }
-  await sendInvitation(addForm.email.trim(), addForm.role)
-}
-
-// goBackToForm un-advances from confirm to form inside the popup.
-function goBackToForm() {
-  addDialogStep.value = 'form'
-}
-
-// dialogConfirmLabel: "Send" on the confirm step, or when auto-accept makes
-// the form step a direct add; otherwise "Send invitation".
-const dialogConfirmLabel = computed(() =>
-  addDialogStep.value === 'confirm' || authStore.autoAcceptInvitation
-    ? t('tenantInvitation.confirmSend')
-    : t('tenantInvitation.inviteSubmit'),
-)
-
-// sendInvitation actually fires the create-invitation API call.
-async function sendInvitation(email: string, role: TenantRole) {
-  adding.value = true
-  try {
-    const resp = await createInvitation(activeTenantId.value, { email, role })
-    if (resp.success) {
-      // auto-accept returns a member (user_id) instead of an invitation (id)
-      const autoJoined = !!resp.data && 'user_id' in resp.data
-      invitePopupVisible.value = false
-      if (autoJoined) {
-        // The invitee is already a member — refresh the roster so they
-        // appear immediately. No toast: the new row is the feedback.
-        await loadMembers()
-      } else {
-        invitationsPage.value = 1
-        await loadInvitations()
-        MessagePlugin.success(t('tenantInvitation.inviteSuccess'))
-      }
-    } else {
-      MessagePlugin.error(resp.message || t('tenantInvitation.errors.generic'))
-    }
-  } catch (err: any) {
-    const status = err?.status
-    if (status === 404) {
-      MessagePlugin.error(t('tenantMember.errors.userNotFound'))
-    } else if (status === 409) {
-      // Server returns the same 409 for both "already a member" and
-      // "already a pending invite". The message body discriminates,
-      // but for the toast we show both possibilities folded into one
-      // helpful line.
-      MessagePlugin.error(
-        err?.message ||
-        `${t('tenantInvitation.errors.alreadyMember')} / ${t(
-          'tenantInvitation.errors.pendingExists',
-        )}`,
-      )
-    } else if (status === 400) {
-      MessagePlugin.error(err?.message || t('tenantMember.errors.invalidRole'))
-    } else {
-      MessagePlugin.error(err?.message || t('tenantInvitation.errors.generic'))
-    }
-  } finally {
-    adding.value = false
-  }
-}
-
 async function onRoleChange(row: TenantMember, newRole: string) {
   const prev = row.role
   const next = newRole as TenantRole
@@ -1388,6 +924,17 @@ async function onRoleChange(row: TenantMember, newRole: string) {
         rememberMembersForAudit([merged])
       } else {
         row.role = next
+      }
+      // Self-demotion / self-promotion must refresh the auth-store
+      // memberships snapshot; otherwise canManage / menu gates keep
+      // using the pre-change role until the next /auth/me.
+      if (row.user_id === currentUserId.value && authStore.memberships?.length) {
+        const tid = activeTenantId.value
+        authStore.setMemberships(
+          authStore.memberships.map((m) =>
+            Number(m.tenant_id) === tid ? { ...m, role: next } : m,
+          ),
+        )
       }
       MessagePlugin.success(t('tenantMember.roleChange.success'))
       return
@@ -1438,29 +985,30 @@ async function removeRow(row: TenantMember) {
 watch(
   activeTenantId,
   (id) => {
-    if (id) {
-      searchQuery.value = ''
-      memberSearchQ.value = ''
-      window.clearTimeout(memberSearchDebounceTimer)
-      membersPage.value = 1
-      invitationsPage.value = 1
-      membersPageSize.value = 20
-      invitationsPageSize.value = 20
-      membersTotal.value = 0
-      invitationsTotal.value = 0
-      loadMembers()
-      loadInvitations()
+    invalidateMembersRequest()
+    searchQuery.value = ''
+    memberSearchQ.value = ''
+    // 重置输入也会触发同步 watcher，取消它新建的防抖，交由本次空间加载处理。
+    cancelMemberSearchDebounce()
+    membersPage.value = 1
+    membersPageSize.value = DEFAULT_MEMBERS_PAGE_SIZE
+    for (const userId of Object.keys(memberDisplayByUserId)) {
+      delete memberDisplayByUserId[userId]
     }
+    if (id) void loadMembers()
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
+
 </script>
 
 <style lang="less" scoped>
 @import (reference) '@/components/css/settings-section.less';
+@import (reference) '@/components/css/settings-table.less';
 
 .tenant-members {
-  width: 100%;
+  .settings-list-page();
+  container-type: inline-size;
 }
 
 .member-cell {
@@ -1491,9 +1039,13 @@ watch(
 
 .section-header {
   .settings-section-header();
+  flex-shrink: 0;
+  margin-bottom: 12px;
+  padding-right: 32px;
 }
 
 .section-header-row {
+  margin-bottom: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1504,24 +1056,31 @@ watch(
 .section-header-titlewrap {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
 
   h2 {
     margin: 0;
-    line-height: 1.25;
   }
 }
 
-/* 顶部右侧的「审计日志」入口。t-button variant="text" 自带颜色
-   交互；这里只调 flex 行为，避免在 wrap 时被挤压。 */
-.header-audit-btn {
-  flex-shrink: 0;
+.members-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.header-audit-btn.t-button,
+.members-list-add-btn.t-button {
+  .settings-list-action();
 }
 
 .members-tab-layout {
-  display: flex;
-  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 0 32px;
 }
 
 /* 带子分页的卡片：仅在表格主体上横向滚动，页脚不参与滚动，避免分页条被卷入或对齐错位。
@@ -1553,11 +1112,6 @@ watch(
       row-gap: 8px;
     }
   }
-}
-
-/* 待接受区块整体为浅底色，分页条与表格区同色阶、仅靠顶部分割线与表格区分 */
-.pending-invitations-table.data-table-shell.data-table-shell--with-footer>.data-table-shell__pager {
-  background-color: transparent;
 }
 
 .permissions-trigger-btn {
@@ -1592,117 +1146,126 @@ watch(
   }
 }
 
-/* 列表上方的标题行：「空间成员 [N] · 筛选出 K」 左侧；右侧
-   是「搜索 + 邀请按钮」一组。视觉级别与「待接受邀请」一致。 */
 .members-list-wrap {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.members-list-header {
+.members-tabbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 2px;
-  flex-wrap: wrap;
+  gap: 16px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--td-component-stroke);
 }
 
-.members-list-titlewrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.members-tabs {
+  flex: 1;
   min-width: 0;
+  background: transparent;
+
+  :deep(.t-tabs__nav-item) { height: 44px; margin-right: 24px; font-size: var(--app-text-base); }
+  :deep(.t-tabs__nav-item-wrapper) { margin: 0; padding: 0 2px; }
+  :deep(.t-tabs__nav-item:not(.t-is-disabled):hover .t-tabs__nav-item-wrapper) { background: transparent; }
+  :deep(.t-tabs__nav-container.t-is-top::after),
+  :deep(.t-tabs__bar), :deep(.t-tabs__content), :deep(.t-tabs__operations) { display: none; }
+  :deep(.t-tabs__nav-scroll) { overflow-x: auto; scrollbar-width: none; }
+  :deep(.t-tabs__nav-item.t-is-active) {
+    color: var(--td-text-color-primary);
+    text-shadow: none;
+    .t-icon { color: var(--td-brand-color); }
+    .members-list-count-badge { color: var(--td-brand-color); background: var(--td-brand-color-light); }
+    &::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--td-brand-color);
+      border-radius: var(--app-radius-pill);
+    }
+  }
 }
 
-.members-list-title {
-  font-size: var(--app-text-base);
-  font-weight: 600;
-  color: var(--td-text-color-primary);
-}
+.members-tab-label { display: inline-flex; align-items: center; gap: 6px; }
 
-/* 数字外面套一个浅底圆角徽章，避免裸露的「成员 1」读起来像
-   排版残留。色阶与 td-tag default+light 看齐。 */
 .members-list-count-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
+  min-width: 20px;
   height: 20px;
-  padding: 0 7px;
-  border-radius: var(--app-radius-lg);
-  background-color: var(--td-bg-color-secondarycontainer);
-  color: var(--td-text-color-primary);
-  font-size: var(--app-text-sm);
-  font-weight: 600;
-  line-height: 1;
-}
-
-.members-list-filter-hint {
-  font-size: var(--app-text-sm);
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: var(--app-radius-pill);
+  background: var(--td-bg-color-secondarycontainer);
   color: var(--td-text-color-secondary);
-}
-
-.members-list-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 1 auto;
-  min-width: 0;
+  font-size: var(--app-text-xs);
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .members-list-search {
-  /* 用显式 width 锁定外层尺寸，避免 inline-flex 父容器下子项跟随
-     内容宽度变化（TDesign t-input 在 hover/focus 时会显示 clearable
-     的 × 图标、边框态切换），导致整行横向抖动。 */
-  flex: 0 0 14rem;
-  width: 14rem;
-  min-width: 0;
+  flex: 0 0 240px;
+  width: 240px;
+  :deep(.t-input) { border-radius: var(--app-radius-sm); }
+}
+
+@container (max-width: 700px) {
+  .members-tabbar { flex-wrap: wrap; gap: 0; }
+  .members-tabs { flex-basis: 100%; }
+  .members-list-search { flex: 1 1 100%; width: 100%; margin: 8px 0; }
+}
+
+.member-role-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 128px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-sm);
+  background: var(--td-bg-color-secondarycontainer);
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-md);
+  line-height: 26px;
+
+  .t-icon { flex-shrink: 0; color: var(--td-text-color-secondary); }
+}
+
+.member-role-select {
+  width: 128px;
+  flex: 0 0 128px;
 
   :deep(.t-input) {
-    width: 100%;
-  }
-}
+    height: 28px;
+    min-height: 28px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--app-radius-sm);
+    background: var(--td-bg-color-secondarycontainer);
+    font-size: var(--app-text-md);
 
-/* 列表头的邀请按钮：outline + primary，自带外框，比裸 icon
-   有分量；shape="square" 让它仍然是个紧凑的图标按钮。 */
-.members-list-add-btn {
-  flex-shrink: 0;
-}
-
-@media (max-width: 560px) {
-  .members-list-actions {
-    width: 100%;
-    justify-content: flex-start;
+    &:hover { border-color: var(--td-component-stroke); }
+    &.t-is-focused { border-color: var(--td-brand-color); }
   }
-
-  .members-list-search {
-    flex: 1 1 auto;
-    width: auto;
-    max-width: none;
-  }
+  :deep(.t-input__prefix) { margin-right: 6px; color: var(--td-text-color-secondary); }
 }
 
 .data-table-shell {
-  overflow-x: auto;
-  border-radius: var(--app-radius-lg);
-  border: 1px solid var(--td-component-stroke);
-  background-color: var(--td-bg-color-container);
+  .settings-data-table();
 
-  &:deep(thead th) {
-    font-weight: 600;
-    font-size: var(--app-text-md);
+  :deep(thead th) {
+    background: var(--td-bg-color-secondarycontainer);
+    color: var(--td-text-color-secondary);
+    font-weight: 500;
   }
+  :deep(.t-table tbody tr:last-child td) { border-bottom: 0; }
+  :deep(.t-table__content > table) { min-width: 640px; }
 
-  &:deep(.t-table td),
-  &:deep(.t-table th) {
-    padding-top: 12px;
-    padding-bottom: 12px;
-  }
-
-  /* 角色列：下拉收缩到内容宽度，不再撑满整格。原先 100% 在窄角色
-     名（如"Owner"）下显得空荡且与其他列对不齐。 */
+  // 角色标签与下拉控件保持同宽，文字与图标沿同一列对齐。
   &:deep(.role-cell) {
     display: flex;
     align-items: center;
@@ -1710,9 +1273,6 @@ watch(
     box-sizing: border-box;
   }
 
-  &:deep(.member-role-select.t-select) {
-    width: 100%;
-  }
 }
 
 /* Audit drawer's data-table-shell variant: only used inside the audit
@@ -1923,130 +1483,6 @@ watch(
   align-items: center;
   gap: 8px;
   padding: 20px 0 8px;
-}
-
-/* Invite popup: confirm copy + footer actions (anchored beside +). */
-.member-invite-popup-inner {
-  max-width: 100%;
-}
-
-.member-invite-popup-title {
-  font-size: var(--app-text-lg);
-  font-weight: 600;
-  color: var(--td-text-color-primary);
-  margin: 0 0 12px;
-  line-height: 1.35;
-}
-
-.member-invite-form {
-  &:deep(.t-form__item) {
-    margin-bottom: 14px;
-
-    &:last-child {
-      margin-bottom: 4px;
-    }
-  }
-}
-
-.invite-confirm-body {
-  padding: 4px 0 8px;
-  color: var(--td-text-color-primary);
-  font-size: var(--app-text-base);
-  line-height: 1.6;
-}
-
-.invite-popup-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-/* Share-link result panel — single-row layout: input field stretches,
- * copy button stays fixed-width. Mirrors the rounded card style of
- * the surrounding popup. */
-.share-link-result {
-  padding: 4px 0 0;
-}
-
-.share-link-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.share-link-row__input {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 7px 10px;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--app-radius-sm);
-  background: var(--td-bg-color-page);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--app-text-sm);
-  color: var(--td-text-color-primary);
-  outline: none;
-}
-
-.share-link-row__input:focus {
-  border-color: var(--td-brand-color);
-}
-
-/* Inline tag for share-link rows in the pending invitations list,
- * so they read as "this row is a share link" instead of looking like
- * a malformed per-user invitation with a missing email. */
-.share-link-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--td-brand-color);
-  font-weight: 500;
-}
-
-.pending-invitations-section {
-  margin-bottom: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-
-  .pending-invitations-header {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .pending-invitations-titlewrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .pending-invitations-title {
-    font-size: var(--app-text-base);
-    font-weight: 600;
-    color: var(--td-text-color-primary);
-  }
-
-  .pending-invitations-desc {
-    font-size: var(--app-text-sm);
-    color: var(--td-text-color-secondary);
-  }
-
-  .pending-invitations-empty {
-    padding: 10px 12px;
-    border: 1px dashed var(--td-component-stroke);
-    border-radius: var(--app-radius-md);
-    color: var(--td-text-color-secondary);
-    font-size: var(--app-text-md);
-    background: var(--td-bg-color-container);
-  }
-
-  /* Visually distinguish from members table so the eye doesn't fuse
-     "pending" rows with "actual member" rows. */
-  .pending-invitations-table {
-    background: var(--td-bg-color-secondarycontainer);
-  }
 }
 
 .empty-state {

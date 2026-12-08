@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 func withMattermostSSRFWhitelist(t *testing.T, whitelist string) {

@@ -8,12 +8,13 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/sse"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/sse"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // toolErrorResult builds an error CallToolResult with IsError=true, a
@@ -158,7 +159,7 @@ type kbListOutput struct {
 func addKBList(server *mcpsdk.Server, svc knowledgeBaseService) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "kb_list",
-		Description: "List all knowledge bases visible to the active WeKnora tenant. No arguments. Returns items[]: each item carries id, name, description, knowledge_count, is_pinned, updated_at - useful for selecting a kb_id to pass to other tools.",
+		Description: "List all knowledge bases visible to the active Gamelib tenant. No arguments. Returns items[]: each item carries id, name, description, knowledge_count, is_pinned, updated_at - useful for selecting a kb_id to pass to other tools.",
 		Annotations: &mcpsdk.ToolAnnotations{
 			Title:           "List Knowledge Bases",
 			DestructiveHint: bptr(false),
@@ -326,8 +327,8 @@ type docDownloadOutput struct {
 	DocID    string `json:"doc_id"`
 	FileName string `json:"file_name"`
 	Bytes    int    `json:"bytes"`
-	// Content is the file contents (UTF-8 if text, base64 if the SDK
-	// reports a binary-looking blob). For binary, agents should decode
+	// Content is the file contents (UTF-8 if text, base64 for invalid
+	// UTF-8 or a binary-looking blob). For base64, agents should decode
 	// before consuming.
 	Content  string `json:"content"`
 	IsBase64 bool   `json:"is_base64"`
@@ -341,8 +342,10 @@ const maxDocDownloadBytes = 1 << 20
 
 func addDocDownload(server *mcpsdk.Server, svc knowledgeService) {
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
-		Name:        "doc_download",
-		Description: "Download a document's raw bytes by ID. Capped at 1 MiB per call - for larger documents, use search_chunks to find the relevant excerpts. is_base64 reports whether content was base64-encoded (heuristic: presence of NUL byte in the first 512 bytes).",
+		Name: "doc_download",
+		Description: "Download a document's raw bytes by ID. Capped at 1 MiB per call - for larger documents, " +
+			"use search_chunks to find the relevant excerpts. is_base64 reports whether content was " +
+			"base64-encoded (invalid UTF-8 or presence of NUL byte in the first 512 bytes).",
 		Annotations: &mcpsdk.ToolAnnotations{
 			Title:           "Download Document",
 			DestructiveHint: bptr(false),
@@ -480,7 +483,7 @@ func addChat(server *mcpsdk.Server, svc chatService) {
 		}
 		sessionID := in.SessionID
 		if sessionID == "" {
-			sess, err := svc.CreateSession(ctx, &sdk.CreateSessionRequest{Title: "weknora mcp chat"})
+			sess, err := svc.CreateSession(ctx, &sdk.CreateSessionRequest{Title: "gamelib mcp chat"})
 			if err != nil {
 				return toolErrorResult(cmdutil.WrapHTTP(err, "create chat session")), nil, nil
 			}
@@ -598,7 +601,7 @@ func addSessionAsk(server *mcpsdk.Server, svc sessionAskService) {
 		// agnostic at creation (verified against server source).
 		sessionID := in.SessionID
 		if sessionID == "" {
-			sess, err := svc.CreateSession(ctx, &sdk.CreateSessionRequest{Title: "weknora mcp session_ask"})
+			sess, err := svc.CreateSession(ctx, &sdk.CreateSessionRequest{Title: "gamelib mcp session_ask"})
 			if err != nil {
 				return toolErrorResult(cmdutil.WrapHTTP(err, "create chat session")), nil, nil
 			}
@@ -689,11 +692,13 @@ func addChunkList(server *mcpsdk.Server, svc chunkListService) {
 	})
 }
 
-// encodeDownload returns (content, isBase64). Heuristic: if the first 512
-// bytes contain a NUL, treat as binary. Otherwise it's UTF-8-ish text.
-// Matches what /usr/bin/file's "binary" heuristic does at a coarse level -
-// good enough to spare an agent from base64-decoding obvious text.
+// encodeDownload returns (content, isBase64). Invalid UTF-8 must be encoded
+// to preserve bytes through JSON serialization. Valid UTF-8 containing a
+// NUL in the first 512 bytes also uses base64 for binary-looking content.
 func encodeDownload(buf []byte) (string, bool) {
+	if !utf8.Valid(buf) {
+		return base64.StdEncoding.EncodeToString(buf), true
+	}
 	probe := buf
 	if len(probe) > 512 {
 		probe = probe[:512]

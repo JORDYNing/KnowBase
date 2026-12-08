@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 type fullOutputOrder struct {
@@ -36,10 +36,12 @@ type fullOutputSessionService struct {
 	answer          string
 	hangUntilCancel bool
 	started         chan struct{}
+	deadline        time.Time
 }
 
 func (s *fullOutputSessionService) KnowledgeQA(ctx context.Context, req *types.QARequest, bus *event.EventBus) error {
 	s.order.add("qa")
+	s.deadline, _ = ctx.Deadline()
 	if s.started != nil {
 		close(s.started)
 	}
@@ -60,6 +62,9 @@ func (s *fullOutputSessionService) KnowledgeQA(ctx context.Context, req *types.Q
 
 type fullOutputMessageService struct {
 	interfaces.MessageService
+	mu                 sync.Mutex
+	updated            *types.Message
+	updateContextError error
 }
 
 func (s *fullOutputMessageService) CreateMessage(_ context.Context, msg *types.Message) (*types.Message, error) {
@@ -68,7 +73,12 @@ func (s *fullOutputMessageService) CreateMessage(_ context.Context, msg *types.M
 	return &created, nil
 }
 
-func (s *fullOutputMessageService) UpdateMessage(_ context.Context, _ *types.Message) error {
+func (s *fullOutputMessageService) UpdateMessage(ctx context.Context, msg *types.Message) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	copy := *msg
+	s.updated = &copy
+	s.updateContextError = ctx.Err()
 	return nil
 }
 
@@ -177,7 +187,7 @@ func newFullOutputHarness(answer string) (*Service, *fullOutputAdapter, *fullOut
 }
 
 func TestHandleMessageFullOutputShowsPlaceholderWithoutIntermediateUpdates(t *testing.T) {
-	service, adapter, _, order := newFullOutputHarness("最终答案")
+	service, adapter, sessionSvc, order := newFullOutputHarness("最终答案")
 	msg := &IncomingMessage{Platform: PlatformFeishu, UserID: "user-1", Content: "问题"}
 	session := &types.Session{ID: "session-1"}
 
@@ -186,6 +196,10 @@ func TestHandleMessageFullOutputShowsPlaceholderWithoutIntermediateUpdates(t *te
 	)
 	if err != nil {
 		t.Fatalf("handleMessageFullOutput() error = %v", err)
+	}
+
+	if remaining := time.Until(sessionSvc.deadline); remaining <= 0 || remaining > 5*time.Minute {
+		t.Fatalf("QA deadline remaining = %s, want a five-minute budget", remaining)
 	}
 
 	wantOrder := []string{"start", "qa", "finalize", "end"}
@@ -243,6 +257,36 @@ func TestHandleMessageFullOutputReplacesPlaceholderAfterCancel(t *testing.T) {
 	}
 	if adapter.plainReplies != 0 {
 		t.Fatalf("plain fallback replies = %d, want 0", adapter.plainReplies)
+	}
+}
+
+func TestHandleMessageFullOutputTimeoutFinalizesCardAndHistory(t *testing.T) {
+	service, adapter, sessionSvc, order := newFullOutputHarness("")
+	sessionSvc.hangUntilCancel = true
+	msg := &IncomingMessage{Platform: PlatformFeishu, UserID: "user-1", Content: "问题"}
+	session := &types.Session{ID: "session-1"}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := service.handleMessageFullOutput(
+		ctx, msg, session, nil, nil, nil, nil, adapter, adapter, "user-key", nil,
+	); err != nil {
+		t.Fatalf("handleMessageFullOutput() error = %v", err)
+	}
+	wantOrder := []string{"start", "qa", "finalize", "end"}
+	if got := order.snapshot(); !reflect.DeepEqual(got, wantOrder) {
+		t.Fatalf("lifecycle order = %v, want %v", got, wantOrder)
+	}
+	if adapter.finalContent != imTimeoutFallback || adapter.plainReplies != 0 {
+		t.Fatalf("final content = %q, plain replies = %d", adapter.finalContent, adapter.plainReplies)
+	}
+	messages := service.messageService.(*fullOutputMessageService)
+	messages.mu.Lock()
+	defer messages.mu.Unlock()
+	if messages.updated == nil || !messages.updated.IsCompleted || messages.updated.Content != imTimeoutFallback {
+		t.Fatalf("persisted assistant = %#v, want completed timeout", messages.updated)
+	}
+	if messages.updateContextError != nil {
+		t.Fatalf("persistence context cancelled: %v", messages.updateContextError)
 	}
 }
 
@@ -362,7 +406,7 @@ func TestExecuteQARequestFullOutputSkipsProgressWhenNotSupported(t *testing.T) {
 
 func TestFormatIMOutboundAnswerOrFallbackAfterCleanup(t *testing.T) {
 	got := formatIMOutboundAnswerOrFallback(
-		context.Background(), "<think>only reasoning</think>", nil, nil,
+		context.Background(), "<think>only reasoning</think>", nil,
 	)
 	if got != imNoAnswerFallback {
 		t.Fatalf("think-only final content = %q, want fallback %q", got, imNoAnswerFallback)
@@ -373,8 +417,8 @@ func TestIMQAFailureReply(t *testing.T) {
 	if got := imQAFailureReply(context.Canceled); got != imCancelledFallback {
 		t.Fatalf("canceled = %q, want %q", got, imCancelledFallback)
 	}
-	if got := imQAFailureReply(context.DeadlineExceeded); got != imCancelledFallback {
-		t.Fatalf("deadline = %q, want %q", got, imCancelledFallback)
+	if got := imQAFailureReply(context.DeadlineExceeded); got != imTimeoutFallback {
+		t.Fatalf("deadline = %q, want %q", got, imTimeoutFallback)
 	}
 	if got := imQAFailureReply(errors.New("boom")); got != imErrorFallback {
 		t.Fatalf("other error = %q, want %q", got, imErrorFallback)

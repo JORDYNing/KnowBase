@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 )
 
@@ -38,8 +38,8 @@ func TestSharedDocumentReadsPropagateStorageFailure(t *testing.T) {
 		repo := &failingSharedKnowledgeRepo{err: failure}
 		svc := &knowledgeService{repo: repo}
 		search := &knowledgeBaseService{kgRepo: repo}
-		rows, err := svc.GetKnowledgeBatchWithSharedAccess(newSharedAccessContext(), 1, []string{"own", "shared"})
-		found, searchErr := search.fetchKnowledgeDataWithShared(newSharedAccessContext(), 1, []string{"own", "shared"})
+		rows, err := svc.GetAuthorizedKnowledgeBatch(newSharedAccessContext(), 1, []string{"own", "shared"})
+		found, searchErr := search.fetchAuthorizedKnowledgeData(newSharedAccessContext(), 1, []string{"own", "shared"})
 		if errors.Is(failure, repository.ErrKnowledgeNotFound) {
 			require.NoError(t, err)
 			require.NoError(t, searchErr)

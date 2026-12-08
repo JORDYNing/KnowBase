@@ -25,7 +25,7 @@ function fixture() {
   const exports: { useConfigSkillInstallProgress?: typeof useConfigSkillInstallProgress } = {}
   runInNewContext(compiled, {
     exports, AbortController,
-    localStorage: { getItem: (key: string) => ({ weknora_token: 'token', weknora_selected_tenant_id: 'tenant' })[key] },
+    localStorage: { getItem: (key: string) => ({ gamelib_token: 'token', gamelib_selected_tenant_id: 'tenant' })[key] },
     require(name: string) {
       if (name === 'vue') return vue
       if (name === './skillInstallProgress') return progress
@@ -200,6 +200,7 @@ async function panelFixture(
       }
       if (name === '@/api/skill') return { installSkillCatalog: async () => ({ data: { installs: {} } }), ...skillApi }
       if (name === '@/utils/skillUpgrade') return skillUpgrade
+      if (name === '@/utils/assistantDataChange') return { useAssistantDataChange() {} }
       if (name === '@/views/settings/envVarState') return { skillHasDeclaredEnvs: () => false }
       if (name.endsWith('.vue') || ['@/types/mention', '@/utils/index', 'tdesign-icons-vue-next'].includes(name)) return { default: {}, SETTING_DRAWER_HEADER_ACTIONS_ID: 'header' }
       throw new Error(`Unexpected import: ${name}`)

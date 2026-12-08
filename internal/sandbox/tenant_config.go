@@ -22,11 +22,25 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
+
+// CheckPrivateEndpointPolicy is also applied to previously saved configs.
+// A workspace admin alone cannot opt the deployment into private networking.
+func CheckPrivateEndpointPolicy(cfg *types.TenantSandboxConfig) error {
+	if cfg != nil && cfg.AllowPrivateEndpoints &&
+		!strings.EqualFold(os.Getenv("GAMELIB_SANDBOX_ALLOW_PRIVATE_ENDPOINTS"), "true") {
+		return fmt.Errorf(
+			"%w: private sandbox endpoints require deployment opt-in (GAMELIB_SANDBOX_ALLOW_PRIVATE_ENDPOINTS)",
+			ErrUnsafeOutboundURL,
+		)
+	}
+	return nil
+}
 
 // ResolveEffectiveConfig returns the Config to build a tenant's sandbox manager
 // from, or an error when the stored config is unsafe (ErrUnsafeOutboundURL) or
@@ -41,6 +55,9 @@ func ResolveEffectiveConfig(
 ) (*Config, error) {
 	if global == nil {
 		return nil, fmt.Errorf("sandbox: global config is required")
+	}
+	if err := CheckPrivateEndpointPolicy(tenantCfg); err != nil {
+		return nil, err
 	}
 	effective := *global
 	if tenantCfg == nil {
@@ -310,7 +327,7 @@ func overrideSeconds(dst *time.Duration, seconds int) {
 // that reaches this function without going through that merge cannot open
 // the sandbox URL.
 //
-// A nil stored policy is not "unset": it resolves to WeKnora's default of
+// A nil stored policy is not "unset": it resolves to Gamelib's default of
 // egress allowed and inbound closed, so every downstream consumer sees one
 // fully specified policy and nobody re-derives the default.
 func resolveNetworkPolicy(stored *types.SandboxNetworkPolicy) RemoteNetworkPolicy {

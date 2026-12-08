@@ -1,5 +1,5 @@
 #!/bin/bash
-# 该脚本用于从源码构建WeKnora的所有Docker镜像
+# 该脚本用于从源码构建Gamelib的所有Docker镜像
 
 # 设置颜色
 GREEN='\033[0;32m'
@@ -21,7 +21,7 @@ SCRIPT_NAME=$(basename "$0")
 
 # 显示帮助信息
 show_help() {
-    echo -e "${GREEN}WeKnora 镜像构建脚本 v${VERSION}${NC}"
+    echo -e "${GREEN}Gamelib 镜像构建脚本 v${VERSION}${NC}"
     echo -e "${GREEN}用法:${NC} $0 [选项]"
     echo "选项:"
     echo "  -h, --help     显示帮助信息"
@@ -37,7 +37,7 @@ show_help() {
 
 # 显示版本信息
 show_version() {
-    echo -e "${GREEN}WeKnora 镜像构建脚本 v${VERSION}${NC}"
+    echo -e "${GREEN}Gamelib 镜像构建脚本 v${VERSION}${NC}"
     exit 0
 }
 
@@ -114,22 +114,14 @@ get_version_info() {
     # 获取构建时间
     BUILD_TIME=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
     
-    # 获取Go版本
-    if command -v go >/dev/null 2>&1; then
-        GO_VERSION=$(go version 2>/dev/null || echo "unknown")
-    else
-        GO_VERSION="unknown"
-    fi
-    
     log_info "版本信息: $VERSION"
     log_info "Commit ID: $COMMIT_ID"
     log_info "构建时间: $BUILD_TIME"
-    log_info "Go版本: $GO_VERSION"
 }
 
 # 构建应用镜像
 build_app_image() {
-    log_info "构建应用镜像 (weknora-app)..."
+    log_info "构建应用镜像 (gamelib-app)..."
     
     cd "$PROJECT_ROOT"
     
@@ -145,10 +137,9 @@ build_app_image() {
         --build-arg VERSION_ARG="$VERSION" \
         --build-arg COMMIT_ID_ARG="$COMMIT_ID" \
         --build-arg BUILD_TIME_ARG="$BUILD_TIME" \
-        --build-arg GO_VERSION_ARG="$GO_VERSION" \
         --build-arg WITH_ANYDOC=${WITH_ANYDOC:-1} \
         -f docker/Dockerfile.app \
-        -t wechatopenai/weknora-app:latest \
+        -t knowbase/app:latest \
         .
     
     if [ $? -eq 0 ]; then
@@ -162,9 +153,12 @@ build_app_image() {
 
 # 构建文档读取器镜像
 build_docreader_image() {
-    log_info "构建文档读取器镜像 (weknora-docreader)..."
+    log_info "构建文档读取器镜像 (gamelib-docreader)..."
     
     cd "$PROJECT_ROOT"
+
+    # 与 app 镜像使用同一份 VERSION 和 Git 提交信息。
+    get_version_info
     
     docker build \
         --platform $PLATFORM \
@@ -173,8 +167,10 @@ build_docreader_image() {
         --build-arg APT_MIRROR="${APT_MIRROR:-}" \
         --build-arg PLAYWRIGHT_DOWNLOAD_HOST="${PLAYWRIGHT_DOWNLOAD_HOST:-}" \
         --build-arg PLAYWRIGHT_WEBKIT_DOWNLOAD_HOST="${PLAYWRIGHT_WEBKIT_DOWNLOAD_HOST:-}" \
+        --build-arg VERSION_ARG="$VERSION" \
+        --build-arg COMMIT_ID_ARG="$COMMIT_ID" \
         -f docker/Dockerfile.docreader \
-        -t wechatopenai/weknora-docreader:latest \
+        -t knowbase/docreader:latest \
         .
     
     if [ $? -eq 0 ]; then
@@ -188,7 +184,7 @@ build_docreader_image() {
 
 # 构建前端镜像（多阶段：npm 在 builder 内执行，无需宿主机预构建 dist）
 build_frontend_image() {
-    log_info "构建前端镜像 (weknora-ui)..."
+    log_info "构建前端镜像 (gamelib-ui)..."
     
     cd "$PROJECT_ROOT"
     
@@ -201,7 +197,7 @@ build_frontend_image() {
         ${NPM_REGISTRY:+--build-arg NPM_REGISTRY="$NPM_REGISTRY"} \
         ${NODE_MAX_OLD_SPACE_SIZE:+--build-arg NODE_MAX_OLD_SPACE_SIZE="$NODE_MAX_OLD_SPACE_SIZE"} \
         -f frontend/Dockerfile \
-        -t wechatopenai/weknora-ui:latest \
+        -t knowbase/frontend:latest \
         frontend/
     
     if [ $? -eq 0 ]; then
@@ -215,7 +211,7 @@ build_frontend_image() {
 
 # 构建沙箱镜像
 build_sandbox_image() {
-    log_info "构建沙箱镜像 (weknora-sandbox)..."
+    log_info "构建沙箱镜像 (gamelib-sandbox)..."
 
     cd "$PROJECT_ROOT"
 
@@ -226,8 +222,8 @@ build_sandbox_image() {
         --build-arg TARGETPLATFORM=$PLATFORM \
         -f docker/Dockerfile.sandbox \
         --target sandbox \
-        -t wechatopenai/weknora-sandbox:latest \
-        -t wechatopenai/weknora-sandbox:main \
+        -t knowbase/sandbox:latest \
+        -t knowbase/sandbox:main \
         .
 
     if [ $? -ne 0 ]; then
@@ -237,15 +233,15 @@ build_sandbox_image() {
 
     # Cube 从镜像直接构建模板，并以 :49983/health 探活，缺 envd 必然失败，
     # 因此 Cube 用的是注入了 envd 的变体镜像。详见 website-docs/06-development/04-sandbox-deployment.md。
-    log_info "构建沙箱镜像 Cube 变体 (weknora-sandbox:main-cube)..."
+    log_info "构建沙箱镜像 Cube 变体 (gamelib-sandbox:main-cube)..."
 
     docker build \
         --platform $PLATFORM \
         --build-arg TARGETPLATFORM=$PLATFORM \
         -f docker/Dockerfile.sandbox \
         --target cube \
-        -t wechatopenai/weknora-sandbox:latest-cube \
-        -t wechatopenai/weknora-sandbox:main-cube \
+        -t knowbase/sandbox:latest-cube \
+        -t knowbase/sandbox:main-cube \
         .
 
     if [ $? -ne 0 ]; then
@@ -255,15 +251,15 @@ build_sandbox_image() {
 
     # Desktop variant: XFCE + x11vnc + websockify. Tagged for E2B template
     # builds; the Docker backend does not consume this image yet.
-    log_info "构建沙箱镜像桌面变体 (weknora-sandbox:main-desktop)..."
+    log_info "构建沙箱镜像桌面变体 (gamelib-sandbox:main-desktop)..."
 
     docker build \
         --platform $PLATFORM \
         --build-arg TARGETPLATFORM=$PLATFORM \
         -f docker/Dockerfile.sandbox \
         --target desktop \
-        -t wechatopenai/weknora-sandbox:latest-desktop \
-        -t wechatopenai/weknora-sandbox:main-desktop \
+        -t knowbase/sandbox:latest-desktop \
+        -t knowbase/sandbox:main-desktop \
         .
 
     if [ $? -ne 0 ]; then
@@ -271,15 +267,15 @@ build_sandbox_image() {
         return 1
     fi
 
-    log_info "构建沙箱镜像桌面 Cube 变体 (weknora-sandbox:main-desktop-cube)..."
+    log_info "构建沙箱镜像桌面 Cube 变体 (gamelib-sandbox:main-desktop-cube)..."
 
     docker build \
         --platform $PLATFORM \
         --build-arg TARGETPLATFORM=$PLATFORM \
         -f docker/Dockerfile.sandbox \
         --target desktop-cube \
-        -t wechatopenai/weknora-sandbox:latest-desktop-cube \
-        -t wechatopenai/weknora-sandbox:main-desktop-cube \
+        -t knowbase/sandbox:latest-desktop-cube \
+        -t knowbase/sandbox:main-desktop-cube \
         .
 
     if [ $? -eq 0 ]; then
@@ -354,33 +350,33 @@ build_all_images() {
 
 # 清理本地镜像
 clean_images() {
-    log_info "清理本地WeKnora镜像..."
+    log_info "清理本地Gamelib镜像..."
     
     # 停止相关容器
     log_info "停止相关容器..."
-    docker stop $(docker ps -q --filter "ancestor=wechatopenai/weknora-app:latest" 2>/dev/null) 2>/dev/null || true
-    docker stop $(docker ps -q --filter "ancestor=wechatopenai/weknora-docreader:latest" 2>/dev/null) 2>/dev/null || true
-    docker stop $(docker ps -q --filter "ancestor=wechatopenai/weknora-ui:latest" 2>/dev/null) 2>/dev/null || true
+    docker stop $(docker ps -q --filter "ancestor=knowbase/app:latest" 2>/dev/null) 2>/dev/null || true
+    docker stop $(docker ps -q --filter "ancestor=knowbase/docreader:latest" 2>/dev/null) 2>/dev/null || true
+    docker stop $(docker ps -q --filter "ancestor=knowbase/frontend:latest" 2>/dev/null) 2>/dev/null || true
     
     # 删除相关容器
     log_info "删除相关容器..."
-    docker rm $(docker ps -aq --filter "ancestor=wechatopenai/weknora-app:latest" 2>/dev/null) 2>/dev/null || true
-    docker rm $(docker ps -aq --filter "ancestor=wechatopenai/weknora-docreader:latest" 2>/dev/null) 2>/dev/null || true
-    docker rm $(docker ps -aq --filter "ancestor=wechatopenai/weknora-ui:latest" 2>/dev/null) 2>/dev/null || true
+    docker rm $(docker ps -aq --filter "ancestor=knowbase/app:latest" 2>/dev/null) 2>/dev/null || true
+    docker rm $(docker ps -aq --filter "ancestor=knowbase/docreader:latest" 2>/dev/null) 2>/dev/null || true
+    docker rm $(docker ps -aq --filter "ancestor=knowbase/frontend:latest" 2>/dev/null) 2>/dev/null || true
     
     # 删除镜像
     log_info "删除本地镜像..."
-    docker rmi wechatopenai/weknora-app:latest 2>/dev/null || true
-    docker rmi wechatopenai/weknora-docreader:latest 2>/dev/null || true
-    docker rmi wechatopenai/weknora-ui:latest 2>/dev/null || true
-    docker rmi wechatopenai/weknora-sandbox:latest 2>/dev/null || true
-    docker rmi wechatopenai/weknora-sandbox:latest-cube 2>/dev/null || true
-    docker rmi wechatopenai/weknora-sandbox:latest-desktop 2>/dev/null || true
-    docker rmi wechatopenai/weknora-sandbox:latest-desktop-cube 2>/dev/null || true
-    docker rmi wechatopenai/weknora-sandbox:main 2>/dev/null || true
-    docker rmi wechatopenai/weknora-sandbox:main-cube 2>/dev/null || true
-    docker rmi wechatopenai/weknora-sandbox:main-desktop 2>/dev/null || true
-    docker rmi wechatopenai/weknora-sandbox:main-desktop-cube 2>/dev/null || true
+    docker rmi knowbase/app:latest 2>/dev/null || true
+    docker rmi knowbase/docreader:latest 2>/dev/null || true
+    docker rmi knowbase/frontend:latest 2>/dev/null || true
+    docker rmi knowbase/sandbox:latest 2>/dev/null || true
+    docker rmi knowbase/sandbox:latest-cube 2>/dev/null || true
+    docker rmi knowbase/sandbox:latest-desktop 2>/dev/null || true
+    docker rmi knowbase/sandbox:latest-desktop-cube 2>/dev/null || true
+    docker rmi knowbase/sandbox:main 2>/dev/null || true
+    docker rmi knowbase/sandbox:main-cube 2>/dev/null || true
+    docker rmi knowbase/sandbox:main-desktop 2>/dev/null || true
+    docker rmi knowbase/sandbox:main-desktop-cube 2>/dev/null || true
     
     docker image prune -f
     

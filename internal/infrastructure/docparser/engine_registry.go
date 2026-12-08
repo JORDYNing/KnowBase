@@ -3,16 +3,17 @@ package docparser
 import (
 	"context"
 	"fmt"
+	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // EngineRegistration is what every locally registered parser engine provides:
 // the metadata the engine list shows, and the reader that does the parsing.
 // Remote-only engines (e.g. markitdown) live in the Python docreader, are
 // discovered through its ListEngines RPC, and never register here — the
-// registry routes them to the docreader client by default.
+// registry verifies their advertised availability before routing a request.
 type EngineRegistration interface {
 	Name() string
 	Description() string
@@ -34,11 +35,6 @@ type ReaderDeps struct {
 	Overrides map[string]string
 	// Remote is the docreader client. Nil when the service is not connected.
 	Remote interfaces.DocReader
-	// WeKnoraCloudCredentials resolves the tenant's WeKnora Cloud
-	// credentials. It is a function rather than a value because resolving
-	// them can hit the database, which most engines never need. Nil, or a
-	// nil return, means the tenant has not configured them.
-	WeKnoraCloudCredentials func(ctx context.Context) *types.WeKnoraCloudCredentials
 }
 
 // localEngines holds all locally registered parser engines, in registration
@@ -63,9 +59,9 @@ func lookupEngine(name string) (EngineRegistration, bool) {
 // NewReader builds the reader for an engine.
 //
 // An empty engine name means "no explicit choice": simple formats are handled
-// in Go and everything else goes to the docreader service. An unknown name is
-// routed to the docreader too, so engines that only exist in the Python
-// service keep working without a Go-side registration.
+// in Go and everything else goes to the docreader service. Explicit remote
+// engines must be advertised as available by that service; stale choices
+// must never silently become a different parser.
 func NewReader(
 	ctx context.Context, engine, fileType string, isURL bool, deps ReaderDeps,
 ) (interfaces.DocReader, error) {
@@ -75,7 +71,35 @@ func NewReader(
 	if engine == "" && !isURL && IsSimpleFormat(fileType) {
 		return &SimpleFormatReader{}, nil
 	}
-	return remoteReader(deps)
+	if engine == "" {
+		return remoteReader(deps)
+	}
+	remote, err := remoteReader(deps)
+	if err != nil {
+		return nil, errEngineUnavailable(engine, "DocReader service not connected; 不可用，请重新配置")
+	}
+	catalog, ok := remote.(interface {
+		ListEngines(context.Context, map[string]string) ([]types.ParserEngineInfo, error)
+	})
+	if !ok {
+		return nil, errEngineUnavailable(engine, "DocReader engine discovery unavailable; 不可用，请重新配置")
+	}
+	listCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	engines, err := catalog.ListEngines(listCtx, deps.Overrides)
+	if err != nil {
+		return nil, errEngineUnavailable(engine, fmt.Sprintf("cannot verify DocReader engine: %v", err))
+	}
+	for _, info := range engines {
+		if info.Name != engine {
+			continue
+		}
+		if !info.Available {
+			return nil, errEngineUnavailable(engine, info.UnavailableReason)
+		}
+		return remote, nil
+	}
+	return nil, errEngineUnavailable(engine, "not registered locally or advertised by DocReader; 不可用，请重新配置")
 }
 
 // remoteReader returns the docreader client, or an error when the service is

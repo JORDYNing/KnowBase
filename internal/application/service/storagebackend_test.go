@@ -5,9 +5,9 @@ import (
 	"io"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -49,7 +49,7 @@ func TestResolveFileServiceUsesWorkspaceDefaultForStubTenant(t *testing.T) {
 
 	tenantRepo := repository.NewTenantRepository(db)
 	storageRepo := repository.NewStorageBackendRepository(db)
-	tenant, err := service.NewTenantService(tenantRepo, storageRepo).CreateTenant(
+	tenant, err := service.NewTenantService(tenantRepo, storageRepo, nil).CreateTenant(
 		context.Background(), &types.Tenant{Name: "workspace"})
 	require.NoError(t, err)
 	require.NotNil(t, tenant.DefaultStorageBackendID)

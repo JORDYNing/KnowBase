@@ -3,8 +3,8 @@ package sse_test
 import (
 	"testing"
 
-	"github.com/Tencent/WeKnora/cli/internal/sse"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/sse"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 func TestAgentAccumulator_FinalizesOnlyOnComplete(t *testing.T) {

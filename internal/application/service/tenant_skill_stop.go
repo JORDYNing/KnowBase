@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/types"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 const skillInstallStoppedMessage = "安装已停止"

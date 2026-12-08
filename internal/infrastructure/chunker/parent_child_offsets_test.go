@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/sourceloc"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/sourceloc"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 func TestParentChildTableSourceOffsets(t *testing.T) {

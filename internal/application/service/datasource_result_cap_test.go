@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -12,7 +12,7 @@ import (
 // result.Errors slice: that slice is persisted as jsonb and shipped in every
 // sync-log list response, so an uncapped list means multi-MB rows and payloads.
 // The accurate count lives in result.Failed (a bounded int), so Errors only
-// needs to retain a sample for display (Tencent/WeKnora#2136 / #1262).
+// needs to retain a sample for display (upstream issue #2136 / #1262).
 func TestApplyFetchedItem_CapsErrorSampleButKeepsAccurateFailedCount(t *testing.T) {
 	s := &DataSourceService{}
 	ds := &types.DataSource{}

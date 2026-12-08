@@ -8,10 +8,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/models/providers"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/models/providers"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -203,7 +203,8 @@ func TestFillSecretsFromStoredModel_FillsRedactedSecretExtra(t *testing.T) {
 		ExtraConfig: map[string]string{"region": "ap-beijing"},
 	}
 
-	h.fillSecretsFromStoredModel(context.Background(), req)
+	_, err := h.fillSecretsFromStoredModel(context.Background(), req)
+	require.NoError(t, err)
 
 	assert.Equal(t, "cam-secret-stored", req.ExtraConfig["secret_key"])
 	assert.Equal(t, "ap-beijing", req.ExtraConfig["region"])
@@ -226,7 +227,8 @@ func TestFillSecretsFromStoredModel_SkipsSecretExtraOfAnotherVendor(t *testing.T
 		ExtraConfig: map[string]string{"api": "openai_completions"},
 	}
 
-	h.fillSecretsFromStoredModel(context.Background(), req)
+	_, err := h.fillSecretsFromStoredModel(context.Background(), req)
+	require.NoError(t, err)
 
 	assert.NotContains(t, req.ExtraConfig, "secret_key")
 	assert.Equal(t, "AKID-public-id", req.APIKey, "the api_key still comes from the stored row")

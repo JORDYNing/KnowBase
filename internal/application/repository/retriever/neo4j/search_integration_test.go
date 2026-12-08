@@ -7,19 +7,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // Run against a disposable Neo4j instance with authentication disabled:
-// Set WEKNORA_NEO4J_TEST_URI=bolt://127.0.0.1:7687, then run:
+// Set GAMELIB_NEO4J_TEST_URI=bolt://127.0.0.1:7687, then run:
 // go test ./internal/application/repository/retriever/neo4j -run Integration
 func TestSearchNodeIntegration(t *testing.T) {
-	uri := os.Getenv("WEKNORA_NEO4J_TEST_URI")
+	uri := os.Getenv("GAMELIB_NEO4J_TEST_URI")
 	if uri == "" {
-		t.Skip("set WEKNORA_NEO4J_TEST_URI to run the live Neo4j regression")
+		t.Skip("set GAMELIB_NEO4J_TEST_URI to run the live Neo4j regression")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

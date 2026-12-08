@@ -34,7 +34,28 @@
               </div>
             </div>
             
-            <div v-if="result.published_at || result.age" class="result-meta">
+            <p v-if="data.source_type === 'youtube' && result.snippet" class="video-snippet">{{ result.snippet }}</p>
+            <template v-if="data.source_type === 'steamdb'">
+              <template v-if="(result.provider_results?.length || 0) > 1">
+                <div v-for="(hit, hitIndex) in result.provider_results" :key="hitIndex" class="steamdb-provider-result">
+                  <div v-if="hit.source || hit.published_at || hit.age" class="result-meta">
+                    <span v-if="hit.source" class="meta-item">{{ hit.source }}</span>
+                    <span v-if="hit.published_at" class="meta-item" :title="hit.published_at">
+                      <t-icon name="time" class="meta-icon" />
+                      {{ formatDate(hit.published_at) }}
+                    </span>
+                    <span v-if="hit.age" class="meta-item">{{ hit.age }}</span>
+                  </div>
+                  <p v-if="hit.snippet" class="steamdb-evidence">{{ hit.snippet }}</p>
+                  <p v-if="hit.content && hit.content !== hit.snippet" class="steamdb-evidence">{{ hit.content }}</p>
+                </div>
+              </template>
+              <template v-else>
+                <p v-if="result.snippet" class="steamdb-evidence">{{ result.snippet }}</p>
+                <p v-if="result.content && result.content !== result.snippet" class="steamdb-evidence">{{ result.content }}</p>
+              </template>
+            </template>
+            <div v-if="(data.source_type !== 'steamdb' || (result.provider_results?.length || 0) <= 1) && (result.published_at || result.age)" class="result-meta">
               <span class="meta-item">
                 <t-icon name="time" class="meta-icon" />
                 {{ result.published_at ? formatDate(result.published_at) : result.age }}
@@ -47,7 +68,7 @@
     
     <!-- Empty State -->
     <div v-else class="empty-state">
-      {{ $t('chat.webSearchNoResults') }}
+      {{ data.source_type === 'steamdb' ? $t('steamdbSearch.noResults') : data.source_type === 'youtube' ? $t('youtubeSearch.noResults') : $t('chat.webSearchNoResults') }}
     </div>
   </div>
 </template>
@@ -145,6 +166,14 @@ const formatDate = (dateStr: string): string => {
 </script>
 
 <style lang="less" scoped>
+.steamdb-provider-result + .steamdb-provider-result {
+  margin-top: 12px;
+}
+.steamdb-evidence {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
 @import './tool-results.less';
 
 .web-search-results {
@@ -152,6 +181,14 @@ const formatDate = (dateStr: string): string => {
   flex-direction: column;
   padding: 0 0 0 12px;
   gap: 4px;
+}
+
+.video-snippet {
+  margin: 2px 0 4px 30px;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .results-groups {

@@ -9,6 +9,7 @@ import (
 	"io"
 	"iter"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -522,7 +523,7 @@ func newTestDockerClient(t *testing.T, engine *fakeDockerEngine) *DockerRemoteCl
 	t.Helper()
 	settings, err := dockerSettingsFromConfig(&Config{
 		Type:        SandboxTypeDocker,
-		DockerImage: "weknora/sandbox:test",
+		DockerImage: "gamelib/sandbox:test",
 	})
 	require.NoError(t, err)
 	// Idle sweeping is disabled: it would race the assertions with a
@@ -539,11 +540,11 @@ func testHandle(id string) RemoteSandboxHandle {
 
 func TestDockerClientCreateAppliesIsolationAndMetadata(t *testing.T) {
 	engine := newFakeDockerEngine()
-	engine.imagePresent["weknora/sandbox:test"] = true
+	engine.imagePresent["gamelib/sandbox:test"] = true
 	docker := newTestDockerClient(t, engine)
 
 	handle, err := docker.Create(context.Background(), RemoteCreateRequest{
-		TemplateID: "weknora/sandbox:test",
+		TemplateID: "gamelib/sandbox:test",
 		Metadata:   map[string]string{remoteMetadataSessionID: "sess-1"},
 		EnvVars:    map[string]string{"FOO": "bar"},
 		Timeout:    RemoteTimeoutPolicy{Mode: RemoteTimeoutExplicit, Value: 15 * time.Minute},
@@ -596,22 +597,22 @@ func TestDockerClientCreatePullsMissingImage(t *testing.T) {
 	docker := newTestDockerClient(t, engine)
 
 	_, err := docker.Create(context.Background(), RemoteCreateRequest{
-		TemplateID: "weknora/sandbox:test",
+		TemplateID: "gamelib/sandbox:test",
 	})
 	require.NoError(t, err)
-	require.Equal(t, []string{"weknora/sandbox:test"}, engine.pulled)
+	require.Equal(t, []string{"gamelib/sandbox:test"}, engine.pulled)
 }
 
 // A container that cannot start is a leak waiting to happen: nothing binds it,
 // so only the much later idle sweep would notice.
 func TestDockerClientCreateRemovesContainerThatCannotStart(t *testing.T) {
 	engine := newFakeDockerEngine()
-	engine.imagePresent["weknora/sandbox:test"] = true
+	engine.imagePresent["gamelib/sandbox:test"] = true
 	engine.startErr = errors.New("no space left on device")
 	docker := newTestDockerClient(t, engine)
 
 	_, err := docker.Create(context.Background(), RemoteCreateRequest{
-		TemplateID: "weknora/sandbox:test",
+		TemplateID: "gamelib/sandbox:test",
 	})
 	require.Error(t, err)
 	require.Equal(t, []string{"container-1"}, engine.removed)
@@ -622,7 +623,7 @@ func TestDockerClientCreateRemovesContainerThatCannotStart(t *testing.T) {
 // what makes the first attempt succeed.
 func TestDockerClientCreateWaitsUntilTheContainerIsRunning(t *testing.T) {
 	engine := newFakeDockerEngine()
-	engine.imagePresent["weknora/sandbox:test"] = true
+	engine.imagePresent["gamelib/sandbox:test"] = true
 	engine.startLeavesState = true
 	var inspects int
 	engine.inspectHook = func(id string) (container.InspectResponse, error) {
@@ -639,7 +640,7 @@ func TestDockerClientCreateWaitsUntilTheContainerIsRunning(t *testing.T) {
 	docker := newTestDockerClient(t, engine)
 
 	handle, err := docker.Create(context.Background(), RemoteCreateRequest{
-		TemplateID: "weknora/sandbox:test",
+		TemplateID: "gamelib/sandbox:test",
 	})
 	require.NoError(t, err)
 	require.Equal(t, "container-1", handle.ID())
@@ -650,7 +651,7 @@ func TestDockerClientCreateWaitsUntilTheContainerIsRunning(t *testing.T) {
 // the container has to be removed the same way a failed Start is.
 func TestDockerClientCreateRemovesContainerThatExitsImmediately(t *testing.T) {
 	engine := newFakeDockerEngine()
-	engine.imagePresent["weknora/sandbox:test"] = true
+	engine.imagePresent["gamelib/sandbox:test"] = true
 	engine.startLeavesState = true
 	engine.inspect["container-1"] = container.InspectResponse{
 		ID:    "container-1",
@@ -659,7 +660,7 @@ func TestDockerClientCreateRemovesContainerThatExitsImmediately(t *testing.T) {
 	docker := newTestDockerClient(t, engine)
 
 	_, err := docker.Create(context.Background(), RemoteCreateRequest{
-		TemplateID: "weknora/sandbox:test",
+		TemplateID: "gamelib/sandbox:test",
 	})
 	require.Error(t, err)
 	require.Equal(t, []string{"container-1"}, engine.removed)
@@ -669,7 +670,7 @@ func TestDockerClientCreateRemovesContainerThatExitsImmediately(t *testing.T) {
 func TestDockerClientCreateRefusesVolumeMounts(t *testing.T) {
 	docker := newTestDockerClient(t, newFakeDockerEngine())
 	_, err := docker.Create(context.Background(), RemoteCreateRequest{
-		TemplateID:   "weknora/sandbox:test",
+		TemplateID:   "gamelib/sandbox:test",
 		VolumeMounts: []RemoteVolumeMount{{Name: "skills", Path: "/skills"}},
 	})
 	require.Error(t, err)
@@ -678,12 +679,12 @@ func TestDockerClientCreateRefusesVolumeMounts(t *testing.T) {
 
 func TestDockerClientCreateNoEgressUsesNoneNetwork(t *testing.T) {
 	engine := newFakeDockerEngine()
-	engine.imagePresent["weknora/sandbox:test"] = true
+	engine.imagePresent["gamelib/sandbox:test"] = true
 	docker := newTestDockerClient(t, engine)
 
 	denied := false
 	_, err := docker.Create(context.Background(), RemoteCreateRequest{
-		TemplateID: "weknora/sandbox:test",
+		TemplateID: "gamelib/sandbox:test",
 		Network:    RemoteNetworkPolicy{AllowInternetAccess: &denied},
 	})
 	require.NoError(t, err)
@@ -744,7 +745,7 @@ func TestDockerClientGetNormalizesState(t *testing.T) {
 			StartedAt: "2026-08-12T10:00:00.000000000Z",
 		},
 		Config: &container.Config{
-			Image:  "weknora/sandbox:test",
+			Image:  "gamelib/sandbox:test",
 			Labels: map[string]string{remoteMetadataSessionID: "sess-1"},
 		},
 	}
@@ -754,7 +755,7 @@ func TestDockerClientGetNormalizesState(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, RemoteStateRunning, summary.State)
 	require.Equal(t, "running", summary.RawState)
-	require.Equal(t, "weknora/sandbox:test", summary.TemplateID)
+	require.Equal(t, "gamelib/sandbox:test", summary.TemplateID)
 	require.Equal(t, 2026, summary.StartedAt.Year())
 }
 
@@ -821,11 +822,13 @@ func TestDockerClientExecWrapsCommandWithTimeoutAndActivityMarker(t *testing.T) 
 	opts := engine.execOptions[0]
 	require.Equal(t, DefaultSandboxExecUser, opts.User)
 	require.Equal(t, SessionWorkspaceRoot, opts.WorkingDir)
-	require.Equal(t, []string{"K=V"}, opts.Env)
+	require.Contains(t, opts.Env, "K=V")
+	require.Len(t, opts.Env, 2)
+	require.True(t, strings.HasPrefix(opts.Env[0], dockerExecIDEnv+"=") || strings.HasPrefix(opts.Env[1], dockerExecIDEnv+"="))
 	require.Equal(t, "/bin/sh", opts.Cmd[0])
 	require.Contains(t, opts.Cmd[2], dockerActivityMarker)
 	require.Contains(t, opts.Cmd[2], "timeout -s KILL 45")
-	require.Equal(t, []string{"weknora-exec", "python3", "/workspace/script.py", "--flag"},
+	require.Equal(t, []string{"gamelib-exec", "python3", "/workspace/script.py", "--flag"},
 		opts.Cmd[3:], "the command must reach the shell as positional args, never interpolated")
 }
 
@@ -842,6 +845,32 @@ func TestDockerExecUserNeverFallsBackToRoot(t *testing.T) {
 	require.Equal(t, DefaultSandboxExecUser, dockerExecUser("   "))
 }
 
+func TestDockerExecMarkersAreUniqueAndCannotBeOverridden(t *testing.T) {
+	engine := newFakeDockerEngine()
+	docker := newTestDockerClient(t, engine)
+	env := map[string]string{dockerExecIDEnv: "caller-chosen", "K": "V"}
+	for i := 0; i < 2; i++ {
+		_, err := docker.Exec(context.Background(), testHandle("container-1"), RemoteExecRequest{
+			Command: "true", Env: env,
+		})
+		require.NoError(t, err)
+	}
+	tokens := make([]string, 0, 2)
+	for _, opts := range engine.execOptions {
+		for _, entry := range opts.Env {
+			if strings.HasPrefix(entry, dockerExecIDEnv+"=") {
+				tokens = append(tokens, strings.TrimPrefix(entry, dockerExecIDEnv+"="))
+			}
+		}
+	}
+	require.Len(t, tokens, 2)
+	require.NotEqual(t, tokens[0], tokens[1])
+	require.NotEqual(t, "caller-chosen", tokens[0])
+	require.NotEqual(t, "caller-chosen", tokens[1])
+	require.Equal(t, "caller-chosen", env[dockerExecIDEnv], "caller-owned environment must remain unchanged")
+	require.Empty(t, engine.execStarts, "successful executions must not trigger cancellation cleanup")
+}
+
 // Cancelling an exec leaves the copy goroutine writing into the output buffers.
 // Returning what they hold at that moment is a data race, so the adapter has to
 // close the stream and wait for the copier before reading them. Fails under
@@ -850,6 +879,13 @@ func TestDockerClientExecCancelWaitsForOutputCopier(t *testing.T) {
 	engine := newFakeDockerEngine()
 	engine.execStreamStalls = true
 	docker := newTestDockerClient(t, engine)
+	activityKey := docker.settings.Endpoint.key() + "\x00container-1"
+	engine.execCreateHook = func(client.ExecCreateOptions) {
+		dockerExecActivity.Lock()
+		active := dockerExecActivity.refs[activityKey]
+		dockerExecActivity.Unlock()
+		require.Positive(t, active, "execution and cancellation cleanup must both be protected from idle reclamation")
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -877,6 +913,110 @@ func TestDockerClientExecCancelWaitsForOutputCopier(t *testing.T) {
 	}
 	require.True(t, engine.execStream.drained.Load(),
 		"Exec returned while the copy goroutine was still writing into the output buffers it reads from")
+	require.Len(t, engine.execOptions, 2, "cancellation must issue an in-container cleanup exec")
+	cleanup := engine.execOptions[1]
+	require.Equal(t, DefaultSandboxExecUser, cleanup.User)
+	require.Contains(t, cleanup.Cmd[4], "kill -KILL")
+	require.Len(t, engine.execStarts, 1)
+	require.True(t, engine.execStarts[0].options.Detach)
+	var token string
+	for _, entry := range engine.execOptions[0].Env {
+		if strings.HasPrefix(entry, dockerExecIDEnv+"=") {
+			token = strings.TrimPrefix(entry, dockerExecIDEnv+"=")
+		}
+	}
+	require.NotEmpty(t, token)
+	require.Equal(t, token, cleanup.Cmd[len(cleanup.Cmd)-1])
+	require.Empty(t, cleanup.Env, "cleanup must not inherit the execution marker and kill itself")
+	dockerExecActivity.Lock()
+	active := dockerExecActivity.refs[activityKey]
+	dockerExecActivity.Unlock()
+	require.Zero(t, active, "finished cancellation must release idle-reclamation protection")
+}
+
+// Opt-in real-daemon regression: a cancelled command must stop its entire
+// timeout process group, while an unrelated concurrent execution keeps going.
+// Uses the same standard sandbox image as the Docker conformance suite.
+func TestDockerExecCancellationStopsOnlyItsProcessTree(t *testing.T) {
+	image := os.Getenv("DOCKER_CANCEL_TEST_IMAGE")
+	if image == "" {
+		t.Skip("set DOCKER_CANCEL_TEST_IMAGE to run the real-daemon cancellation regression")
+	}
+	cfg := DefaultConfig()
+	cfg.Type = SandboxTypeDocker
+	cfg.DockerImage = image
+	cfg.DockerHost = os.Getenv("DOCKER_CANCEL_TEST_HOST")
+	docker, err := NewDockerRemoteClient(cfg)
+	require.NoError(t, err)
+	docker.sweeper = nil
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	handle, err := docker.Create(ctx, RemoteCreateRequest{TemplateID: image})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		require.NoError(t, docker.Delete(cleanupCtx, handle.ID()))
+	})
+	t.Run("completion-keeps-original-exit-code", func(t *testing.T) {
+		result, err := docker.Exec(ctx, handle, RemoteExecRequest{
+			Shell: true, Command: "exit 7", Timeout: 5 * time.Second,
+		})
+		require.NoError(t, err)
+		require.Equal(t, 7, result.ExitCode)
+		require.False(t, result.Killed)
+	})
+	t.Run("timeout-still-reports-killed", func(t *testing.T) {
+		result, err := docker.Exec(ctx, handle, RemoteExecRequest{
+			Shell: true, Command: "sleep 30", Timeout: time.Second,
+		})
+		require.NoError(t, err)
+		require.True(t, result.Killed)
+	})
+	otherDone := make(chan error, 1)
+	go func() {
+		result, err := docker.Exec(ctx, handle, RemoteExecRequest{
+			Shell: true, Command: "sleep 2; echo concurrent-survived", Timeout: 10 * time.Second,
+		})
+		if err == nil && !strings.Contains(result.Stdout, "concurrent-survived") {
+			err = errors.New("unrelated execution was killed")
+		}
+		otherDone <- err
+	}()
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	ready := make(chan struct{})
+	var once sync.Once
+	done := make(chan error, 1)
+	go func() {
+		_, err := docker.Exec(runCtx, handle, RemoteExecRequest{
+			Shell:   true,
+			Command: `env -i sleep 30 & echo $! > /workspace/cancel-child.pid; echo ready; wait`,
+			Timeout: 40 * time.Second,
+			OnOutput: func(_ string, data []byte) {
+				if strings.Contains(string(data), "ready") {
+					once.Do(func() { close(ready) })
+				}
+			},
+		})
+		done <- err
+	}()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal("command did not start")
+	}
+	stop()
+	require.Error(t, <-done)
+	result, err := docker.Exec(ctx, handle, RemoteExecRequest{
+		Shell:   true,
+		Command: `p=$(cat /workspace/cancel-child.pid); if [ -r "/proc/$p/stat" ]; then s=$(cat "/proc/$p/stat"); set -- ${s##*) }; [ "$1" = Z ] || exit 9; fi; echo child-stopped`,
+		Timeout: 5 * time.Second,
+	})
+	require.NoError(t, err)
+	require.Zero(t, result.ExitCode, result.Stderr)
+	require.Contains(t, result.Stdout, "child-stopped")
+	require.NoError(t, <-otherDone)
 }
 
 // A script containing shell metacharacters must not be re-interpreted by the
@@ -892,7 +1032,7 @@ func TestDockerClientExecShellPassesCommandAsPositionalArgument(t *testing.T) {
 	})
 	require.NoError(t, err)
 	opts := engine.execOptions[0]
-	require.Equal(t, []string{"weknora-exec", `echo "a b"; rm -rf /nope`}, opts.Cmd[3:])
+	require.Equal(t, []string{"gamelib-exec", `echo "a b"; rm -rf /nope`}, opts.Cmd[3:])
 	require.Equal(t, DefaultSandboxExecUser, opts.User,
 		"an unnamed account must resolve to the sandbox user, never to root")
 }
@@ -985,7 +1125,7 @@ func TestDockerClientWriteFileRunsAsSandboxUserOverExec(t *testing.T) {
 	require.True(t, write.AttachStdin)
 	require.Equal(t, "hello", engine.execStdin.String())
 	require.Equal(t,
-		[]string{"weknora-exec", "sh", "-c", `cat > "$1"`, "weknora-write", "/workspace/input/note.txt"},
+		[]string{"gamelib-exec", "sh", "-c", `cat > "$1"`, "gamelib-write", "/workspace/input/note.txt"},
 		write.Cmd[3:],
 		"the destination must reach the shell as a positional arg, never interpolated")
 }
@@ -1003,7 +1143,7 @@ func TestDockerClientReadFileRunsAsSandboxUserOverExec(t *testing.T) {
 	require.Len(t, engine.execOptions, 1)
 	require.Equal(t, DefaultSandboxExecUser, engine.execOptions[0].User)
 	require.Equal(t,
-		[]string{"weknora-exec", "cat", "--", "/workspace/output/report.txt"},
+		[]string{"gamelib-exec", "cat", "--", "/workspace/output/report.txt"},
 		engine.execOptions[0].Cmd[3:])
 }
 
@@ -1146,7 +1286,7 @@ func TestDockerClientStatMapsEntryType(t *testing.T) {
 	require.Equal(t, RemoteEntryDir, entry.Type)
 	require.Equal(t, int64(4096), entry.Size)
 	require.Equal(t,
-		[]string{"weknora-exec", "find", "/workspace/output", "-maxdepth", "0", "-printf", `%y\t%s\t%T@\t%p\n`},
+		[]string{"gamelib-exec", "find", "/workspace/output", "-maxdepth", "0", "-printf", `%y\t%s\t%T@\t%p\n`},
 		engine.execOptions[0].Cmd[3:])
 
 	missing := newFakeDockerEngine()
@@ -1164,7 +1304,7 @@ func TestDockerClientCapabilities(t *testing.T) {
 	require.True(t, caps.SupportsListSandboxes)
 	require.True(t, caps.SupportsFilesystemEnumeration)
 	require.False(t, caps.SupportsTimeoutRefresh,
-		"the daemon has no TTL to refresh; reclamation is WeKnora's own sweep")
+		"the daemon has no TTL to refresh; reclamation is Gamelib's own sweep")
 	require.True(t, caps.SupportsSnapshots,
 		"docker commit is the skill-image snapshot; without this flag install is refused")
 	require.True(t, caps.SupportsTerminals,
@@ -1207,7 +1347,7 @@ func TestValidateDockerRemoteTLS(t *testing.T) {
 	require.NoError(t, ValidateDockerRemoteTLS("unix:///var/run/docker.sock", ""))
 	require.Error(t, ValidateDockerRemoteTLS("tcp://10.0.0.5:2376", ""),
 		"a remote daemon without TLS is a plaintext root socket")
-	require.NoError(t, ValidateDockerRemoteTLS("tcp://10.0.0.5:2376", "/etc/weknora/docker-certs"))
+	require.NoError(t, ValidateDockerRemoteTLS("tcp://10.0.0.5:2376", "/etc/gamelib/docker-certs"))
 }
 
 // File operations run as the sandbox account, so the kernel decides what is
@@ -1259,7 +1399,7 @@ func TestDockerEndpointKeySeparatesOutboundPolicy(t *testing.T) {
 func TestDockerSettingsCarryOutboundPolicy(t *testing.T) {
 	settings, err := dockerSettingsFromConfig(&Config{
 		Type:                  SandboxTypeDocker,
-		DockerImage:           "weknora/sandbox:test",
+		DockerImage:           "gamelib/sandbox:test",
 		AllowPrivateEndpoints: true,
 	})
 	require.NoError(t, err)
@@ -1275,21 +1415,21 @@ func TestValidateDockerNetworkMode(t *testing.T) {
 	require.Error(t, ValidateDockerNetworkMode("ns:/var/run/netns/foo"))
 	// A named network is usually the deployment's own compose network, which
 	// would put the sandbox alongside Postgres and Redis.
-	require.Error(t, ValidateDockerNetworkMode("weknora_default"))
-	require.Error(t, ValidateDockerNetworkMode("weknora-sandbox"))
+	require.Error(t, ValidateDockerNetworkMode("gamelib_default"))
+	require.Error(t, ValidateDockerNetworkMode("gamelib-sandbox"))
 }
 
 func TestDockerSettingsRejectHostNetworkAndPlaintextTCP(t *testing.T) {
 	_, err := dockerSettingsFromConfig(&Config{
 		Type:              SandboxTypeDocker,
-		DockerImage:       "weknora/sandbox:test",
+		DockerImage:       "gamelib/sandbox:test",
 		DockerNetworkMode: "host",
 	})
 	require.Error(t, err)
 
 	_, err = dockerSettingsFromConfig(&Config{
 		Type:        SandboxTypeDocker,
-		DockerImage: "weknora/sandbox:test",
+		DockerImage: "gamelib/sandbox:test",
 		DockerHost:  "tcp://10.0.0.5:2376",
 	})
 	require.Error(t, err)
@@ -1303,12 +1443,12 @@ func TestDockerSettingsRequireImage(t *testing.T) {
 func TestDockerSessionCreateRequestDeletesIdleSandboxes(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Type = SandboxTypeDocker
-	cfg.DockerImage = "weknora/sandbox:test"
+	cfg.DockerImage = "gamelib/sandbox:test"
 	applyDockerRuntimeDefaults(cfg)
 
 	request, err := buildSessionCreateRequest(SandboxTypeDocker, cfg)
 	require.NoError(t, err)
-	require.Equal(t, "weknora/sandbox:test", request.TemplateID)
+	require.Equal(t, "gamelib/sandbox:test", request.TemplateID)
 	require.Equal(t, DefaultDockerIdleTTL, request.Timeout.Value)
 	require.Equal(t, RemoteOnTimeoutKill, request.Timeout.Action,
 		"pausing a container keeps its memory on the host, so it reclaims nothing")
@@ -1329,11 +1469,72 @@ func TestDockerExecObservesBothOutputStreamsWithoutChangingResult(t *testing.T) 
 	require.Equal(t, result.Stderr, observed["stderr"])
 }
 
-// The idle sweeper can delete a container between ensureRunning's inspect
-// gate and the exec's completion (#3942 mechanism A): the exec dies with a
-// non-zero exit and an empty stderr. The filesystem ops must reclassify
-// that collision as NotFound so CanReplaceRemoteBinding lets the rebinding
-// self-heal run instead of surfacing InvalidRequest to the user.
+// A filesystem op killed by the in-container `timeout -s KILL` wrapper (issue
+// #3910) leaves no stderr: it must classify as Timeout with the evidence in
+// the message, not as invalid_request with a dangling colon.
+func TestDockerFileOpKilledByTimeoutClassifiesAsTimeout(t *testing.T) {
+	engine := newFakeDockerEngine()
+	engine.execExit = 137
+	engine.execStderr = ""
+	// The container must survive the re-inspect: a confirmed-missing
+	// container classifies ahead of the killed exit code.
+	engine.inspect["c"] = container.InspectResponse{
+		ID:    "c",
+		State: &container.State{Status: "running"},
+	}
+	docker := newTestDockerClient(t, engine)
+
+	err := docker.MakeDir(context.Background(), testHandle("c"), "/workspace/input/94088e061da2")
+	require.Error(t, err)
+	require.True(t, IsRemoteTimeout(err), "killed op must be Timeout: %q", err.Error())
+	require.False(t, IsRemoteInvalidRequest(err), "killed op is not the caller's fault")
+	require.Contains(t, err.Error(), "killed after")
+	require.Contains(t, err.Error(), "exit=137")
+	require.Contains(t, err.Error(), "no output")
+	// The budget is evidence, not a verdict: the message must present it as
+	// a configured budget instead of asserting the wrapper fired.
+	require.Contains(t, err.Error(), "filesystem-op exec budget")
+	require.NotContains(t, err.Error(), "filesystem-op timeout)", "must not assert the cause of the kill")
+	require.NotRegexp(t, `: $`, err.Error(), "no dangling colon: %q", err.Error())
+}
+
+// A genuine tool failure keeps its stderr complaint, and a failure with no
+// stderr at least carries the exit code instead of ending in a bare colon.
+func TestDockerFileOpExitErrorsCarryEvidence(t *testing.T) {
+	denied := newFakeDockerEngine()
+	denied.execExit = 1
+	denied.execStderr = "mkdir: /workspace/input: Permission denied"
+	denied.inspect["c"] = container.InspectResponse{
+		ID:    "c",
+		State: &container.State{Status: "running"},
+	}
+	docker := newTestDockerClient(t, denied)
+
+	err := docker.MakeDir(context.Background(), testHandle("c"), "/workspace/input/x")
+	require.Error(t, err)
+	require.True(t, IsRemoteInvalidRequest(err))
+	require.Contains(t, err.Error(), "Permission denied")
+
+	silent := newFakeDockerEngine()
+	silent.execExit = 1
+	silent.execStderr = ""
+	silent.inspect["c"] = container.InspectResponse{
+		ID:    "c",
+		State: &container.State{Status: "running"},
+	}
+	docker = newTestDockerClient(t, silent)
+
+	err = docker.MakeDir(context.Background(), testHandle("c"), "/workspace/input/x")
+	require.Error(t, err)
+	require.True(t, IsRemoteInvalidRequest(err))
+	require.Contains(t, err.Error(), "(exit=1, no stderr)",
+		"silent failure must say so instead of a dangling colon: %q", err.Error())
+}
+
+// A filesystem op that raced the idle sweeper's delete (#3942 mechanism A)
+// surfaces as a non-zero exit with an empty stderr; the re-inspect confirms
+// the container is gone and reclassifies the failure as NotFound so the
+// rebinding self-heal CanReplaceRemoteBinding unlocks.
 func TestFileOpAgainstVanishedContainerRebinds(t *testing.T) {
 	engine := newFakeDockerEngine()
 	engine.execExit = 1
@@ -1347,6 +1548,67 @@ func TestFileOpAgainstVanishedContainerRebinds(t *testing.T) {
 		"a vanished container must be replaceable")
 	require.Contains(t, err.Error(), "exit=1",
 		"the exit code must survive in the message (#3942 diagnostic gap)")
+}
+
+// The idle sweep stops a container before it deletes it (#4336). Inspect
+// still finds the container, so a 404-only check leaves the exec's exit 128
+// as InvalidRequest and the session binding cannot be replaced.
+func TestFileOpAgainstStoppedContainerRebinds(t *testing.T) {
+	for _, status := range []string{"exited", "dead", "removing"} {
+		t.Run(status, func(t *testing.T) {
+			engine := newFakeDockerEngine()
+			engine.execExit = 128
+			engine.execStderr = ""
+			engine.inspect["stopped-1"] = container.InspectResponse{
+				ID:    "stopped-1",
+				State: &container.State{Status: container.ContainerState(status)},
+			}
+			docker := newTestDockerClient(t, engine)
+			err := docker.MakeDir(context.Background(), testHandle("stopped-1"), "/workspace/input/b528f57f52be")
+			require.True(t, IsRemoteNotFound(err), "got %+v", err)
+			require.True(t, CanReplaceRemoteBinding(err), "got %+v", err)
+			require.Contains(t, err.Error(), "vanished")
+		})
+	}
+}
+
+// The idle sweep can leave a container that inspect still reports while
+// exec dies before the command starts (#4905).
+func TestFileOpOCIRuntimeFailureRebinds(t *testing.T) {
+	engine := newFakeDockerEngine()
+	engine.execExit = 128
+	engine.execStderr = ""
+	engine.execStdout = "OCI runtime exec failed: exec failed: unable to start"
+	engine.inspect["stopped-1"] = container.InspectResponse{
+		ID:    "stopped-1",
+		State: &container.State{Status: "running"},
+	}
+	docker := newTestDockerClient(t, engine)
+	err := docker.MakeDir(context.Background(), testHandle("stopped-1"), "/workspace/input/e22906334b22")
+	require.True(t, IsRemoteNotFound(err), "got %+v", err)
+	require.True(t, CanReplaceRemoteBinding(err), "got %+v", err)
+	require.Contains(t, err.Error(), "vanished")
+}
+
+// A non-zero exec in a container that is still running, or only paused, is
+// the command's own failure. Rebinding would throw away a sandbox that can
+// still be used.
+func TestFileOpOnLiveContainerKeepsBinding(t *testing.T) {
+	for _, status := range []string{"running", "paused", "created"} {
+		t.Run(status, func(t *testing.T) {
+			engine := newFakeDockerEngine()
+			engine.execExit = 128
+			engine.execStderr = ""
+			engine.inspect["container-1"] = container.InspectResponse{
+				ID:    "container-1",
+				State: &container.State{Status: container.ContainerState(status)},
+			}
+			docker := newTestDockerClient(t, engine)
+			err := docker.MakeDir(context.Background(), testHandle("container-1"), "/data/out")
+			require.True(t, IsRemoteInvalidRequest(err), "got %+v", err)
+			require.False(t, CanReplaceRemoteBinding(err))
+		})
+	}
 }
 
 // A genuine command failure with the container still alive keeps the
@@ -1364,4 +1626,64 @@ func TestFileOpGenuineFailureKeepsBinding(t *testing.T) {
 	err := docker.MakeDir(context.Background(), testHandle("container-1"), "/data/out")
 	require.True(t, IsRemoteInvalidRequest(err), "got %+v", err)
 	require.False(t, CanReplaceRemoteBinding(err))
+}
+
+// The classification order is fixed: a killed exit code does not outrank a
+// re-inspect that confirms the container is gone. exit=137 with the container
+// vanished is NotFound (so the rebinding self-heal can take over), not
+// Timeout — for MakeDir and ListDir alike.
+func TestDockerFileOpKilledWithVanishedContainerIsNotFound(t *testing.T) {
+	engine := newFakeDockerEngine()
+	engine.execExit = 137
+	engine.execStderr = ""
+	docker := newTestDockerClient(t, engine)
+
+	err := docker.MakeDir(context.Background(), testHandle("swept-away"), "/workspace/input/x")
+	require.Error(t, err)
+	require.True(t, IsRemoteNotFound(err), "got %+v", err)
+	require.False(t, IsRemoteTimeout(err),
+		"a confirmed-missing container classifies ahead of the killed exit: %q", err.Error())
+	require.True(t, CanReplaceRemoteBinding(err))
+
+	_, err = docker.ListDir(context.Background(), testHandle("swept-away"), "/workspace/input")
+	require.Error(t, err)
+	require.True(t, IsRemoteNotFound(err), "got %+v", err)
+	require.False(t, IsRemoteTimeout(err),
+		"ListDir must follow the same order: %q", err.Error())
+	require.True(t, CanReplaceRemoteBinding(err))
+}
+
+// A killed ListDir with the container still alive maps to Timeout like every
+// other filesystem op, while a genuine find failure keeps ListDir's
+// historical Internal classification.
+func TestDockerListDirKilledIsTimeoutButGenuineFailureStaysInternal(t *testing.T) {
+	killed := newFakeDockerEngine()
+	killed.execExit = 137
+	killed.execStderr = ""
+	killed.inspect["c"] = container.InspectResponse{
+		ID:    "c",
+		State: &container.State{Status: "running"},
+	}
+	docker := newTestDockerClient(t, killed)
+
+	_, err := docker.ListDir(context.Background(), testHandle("c"), "/workspace/output")
+	require.Error(t, err)
+	require.True(t, IsRemoteTimeout(err), "got %+v", err)
+	require.False(t, CanReplaceRemoteBinding(err), "the container is alive: the binding must stay")
+
+	genuine := newFakeDockerEngine()
+	genuine.execExit = 2
+	genuine.execStderr = "find: unrecognized option"
+	genuine.inspect["c"] = container.InspectResponse{
+		ID:    "c",
+		State: &container.State{Status: "running"},
+	}
+	docker = newTestDockerClient(t, genuine)
+
+	_, err = docker.ListDir(context.Background(), testHandle("c"), "/workspace/output")
+	require.Error(t, err)
+	var remote *RemoteError
+	require.True(t, errors.As(err, &remote), "got %+v", err)
+	require.Equal(t, RemoteErrorKindInternal, remote.Kind,
+		"ListDir's genuine failures keep their historical classification: %q", err.Error())
 }

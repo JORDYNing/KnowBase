@@ -1,13 +1,14 @@
 package session
 
 import (
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // CreateSessionRequest represents a request to create a new session
 // Sessions are now knowledge-base-independent and serve as conversation containers.
 // All configuration (knowledge bases, model settings, etc.) comes from custom agent at query time.
 type CreateSessionRequest struct {
+	Kind string `json:"kind,omitempty" enums:",assistant"`
 	// Title for the session (optional)
 	Title string `json:"title"`
 	// Description for the session (optional)
@@ -53,11 +54,10 @@ type CreateKnowledgeQARequest struct {
 	// Selected knowledge ID for this request
 	KnowledgeIDs []string `json:"knowledge_ids"`
 	// Whether agent mode is enabled for this request
-	AgentEnabled bool `json:"agent_enabled"`
-	// Selected custom agent ID (backend resolves shared agent and its workspace from share relation)
-	AgentID string `json:"agent_id"`
-	// Optional disambiguator; backend still verifies the share relation
-	AgentSourceTenantID uint64 `json:"agent_source_tenant_id,omitempty"`
+	AgentEnabled bool   `json:"agent_enabled"`
+	AgentID      string `json:"agent_id"`
+	// Legacy selector; values outside the current workspace are rejected.
+	AgentSourceTenantID uint64 `json:"agent_source_tenant_id,omitempty" swaggerignore:"true"`
 	// Browser source
 	LocalBrowserEnabled bool `json:"local_browser_enabled"`
 	// Whether web search is enabled for this request
@@ -85,6 +85,12 @@ type CreateKnowledgeQARequest struct {
 	SuggestionAttribution *types.SuggestionAttribution `json:"suggestion_attribution,omitempty"`
 	// QuestionOrigin is the knowledge source of a picked suggested question.
 	QuestionOrigin *types.QuestionOrigin `json:"question_origin,omitempty"`
+	// PageContext is the Gamelib page the user has open (agent mode only).
+	PageContext *types.PageContext `json:"page_context,omitempty"`
+	// AssistantAccess is the Gamelib assistant access level: read_only,
+	// confirm or auto_write. The workspace ceiling caps it; other agents
+	// ignore it.
+	AssistantAccess types.AssistantAccessLevel `json:"assistant_access,omitempty"`
 
 	// ReasoningEffort overrides thinking for this request; empty inherits the agent configuration.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
@@ -99,20 +105,34 @@ type AttachmentUpload struct {
 
 // SearchKnowledgeRequest defines the request structure for searching knowledge without LLM summarization
 type SearchKnowledgeRequest struct {
-	Query            string                 `json:"query"              binding:"required"` // Query text to search for
-	KnowledgeBaseID  string                 `json:"knowledge_base_id"`                     // Single knowledge base ID (for backward compatibility)
-	KnowledgeBaseIDs []string               `json:"knowledge_base_ids"`                    // IDs of knowledge bases to search (multi-KB support)
-	KnowledgeIDs     []string               `json:"knowledge_ids"`                         // IDs of specific knowledge (files) to search
-	TagIDs           []string               `json:"tag_ids"`                               // Tag IDs for filtering within a single KB
-	MentionedItems   []MentionedItemRequest `json:"mentioned_items"`                       // Optional scoped tag mentions
+	// Query is the text query. It is required unless QueryImage is set: an
+	// image-only request searches by visual similarity.
+	Query string `json:"query"`
+	// KnowledgeBaseID is a single KB (for backward compatibility).
+	KnowledgeBaseID string `json:"knowledge_base_id"`
+	// KnowledgeBaseIDs lists the KBs to search (multi-KB support).
+	KnowledgeBaseIDs []string `json:"knowledge_base_ids"`
+	// KnowledgeIDs narrows the search to specific knowledge (file) IDs.
+	KnowledgeIDs []string `json:"knowledge_ids"`
+	// TagIDs filters within a single KB.
+	TagIDs []string `json:"tag_ids"`
+	// MentionedItems carries optional scoped tag mentions.
+	MentionedItems []MentionedItemRequest `json:"mentioned_items"`
+	// QueryImage is a base64 (optionally a data URI) image used as the vector
+	// query instead of Query text. When both are set the image drives vector
+	// recall and the text drives keyword recall and rerank.
+	QueryImage string `json:"query_image,omitempty"`
 
 	// Optional overrides of the tenant retrieval config. Omitted fields keep it.
-	VectorThreshold      *float64             `json:"vector_threshold,omitempty"`       // Minimum vector similarity
-	KeywordThreshold     *float64             `json:"keyword_threshold,omitempty"`      // Minimum keyword score
-	MatchCount           int                  `json:"match_count,omitempty"`            // Number of results to return
-	DisableKeywordsMatch bool                 `json:"disable_keywords_match,omitempty"` // Vector recall only
-	DisableVectorMatch   bool                 `json:"disable_vector_match,omitempty"`   // Keyword recall only
-	Rerank               *types.RerankOptions `json:"rerank,omitempty"`                 // Rerank override
+	VectorThreshold      *float64 `json:"vector_threshold,omitempty"`       // Minimum vector similarity
+	KeywordThreshold     *float64 `json:"keyword_threshold,omitempty"`      // Minimum keyword score
+	MatchCount           int      `json:"match_count,omitempty"`            // Number of results to return
+	DisableKeywordsMatch bool     `json:"disable_keywords_match,omitempty"` // Vector recall only
+	DisableVectorMatch   bool     `json:"disable_vector_match,omitempty"`   // Keyword recall only
+	// ParentSlotAggregation gives one top-k slot to all hits sharing a parent
+	// chunk, returning the parent body with the matched child ids.
+	ParentSlotAggregation bool                 `json:"parent_slot_aggregation,omitempty"`
+	Rerank                *types.RerankOptions `json:"rerank,omitempty"` // Rerank override
 }
 
 // StopSessionRequest represents the stop session request

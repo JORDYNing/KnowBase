@@ -4,7 +4,7 @@
 // env vars) so it never runs in the normal suite or CI.
 //
 // It WRITES to your Feishu tenant: it creates a handful of docx documents under
-// the given wiki space, each titled "WeKnora sync test doc N" so you can find
+// the given wiki space, each titled "Gamelib sync test doc N" so you can find
 // and delete them afterwards. Requires app write scopes:
 //   - wiki:wiki           (create wiki nodes)
 //   - docx:document       (write docx content)
@@ -26,8 +26,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/datasource/connector/feishu/core"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/datasource/connector/feishu/core"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // wikiNodeCreateResp is the subset of POST /wiki/v2/spaces/:id/nodes we need.
@@ -68,7 +68,7 @@ func TestRealAPI_CreateSpace(t *testing.T) {
 	}
 	err := client.DoRequest(context.Background(), "POST", "/open-apis/wiki/v2/spaces",
 		map[string]interface{}{
-			"name":        "WeKnora Resilience Test KB",
+			"name":        "Gamelib Resilience Test KB",
 			"description": "Auto-created for connector resilience testing (#2136). Safe to delete.",
 		}, &resp)
 	if err != nil {
@@ -101,7 +101,7 @@ func TestRealAPI_SeedDocs(t *testing.T) {
 	ctx := context.Background()
 
 	for i := 1; i <= count; i++ {
-		title := fmt.Sprintf("WeKnora sync test doc %d", i)
+		title := fmt.Sprintf("Gamelib sync test doc %d", i)
 
 		// 1) Create a docx wiki node.
 		var created wikiNodeCreateResp
@@ -134,7 +134,7 @@ func TestRealAPI_SeedDocs(t *testing.T) {
 					"text": map[string]interface{}{
 						"elements": []map[string]interface{}{{
 							"text_run": map[string]interface{}{
-								"content": fmt.Sprintf("This is WeKnora sync test document number %d. It exists to validate connector resilience (issue #2136).", i),
+								"content": fmt.Sprintf("This is Gamelib sync test document number %d. It exists to validate connector resilience (issue #2136).", i),
 							},
 						}},
 					},

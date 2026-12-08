@@ -180,7 +180,7 @@ const openItem = (item: UploadItem) => {
   // Same knowledge base page: vue-router dedupes an identical navigation, so
   // ask the page to open the document directly (as the command palette does).
   if (route.params.kbId === kbId) {
-    window.dispatchEvent(new CustomEvent('weknora:open-knowledge', {
+    window.dispatchEvent(new CustomEvent('gamelib:open-knowledge', {
       detail: { kbId, knowledgeId: item.knowledgeId },
     }))
     return
@@ -368,7 +368,7 @@ onBeforeUnmount(() => {
 <style scoped lang="less">
 .upload-tasks-panel {
   position: fixed;
-  right: var(--app-space-6);
+  right: calc(var(--app-space-6) + var(--assistant-dock-width, 0px));
   bottom: var(--app-space-6);
   // Above page content, below modal shells and drawers.
   z-index: var(--z-dropdown);

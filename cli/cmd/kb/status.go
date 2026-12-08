@@ -7,9 +7,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // StatusResult is the health-oriented response for `kb status <id>`.
@@ -23,6 +23,7 @@ type StatusResult struct {
 	// omitempty) so a not-ready KB is visible, not silently green.
 	RetrievalReady  bool  `json:"retrieval_ready"`
 	KnowledgeCount  int64 `json:"knowledge_count,omitempty"`
+	kbType          string
 	ChunkCount      int64 `json:"chunk_count,omitempty"`
 	IsProcessing    bool  `json:"is_processing,omitempty"`
 	ProcessingCount int64 `json:"processing_count,omitempty"`
@@ -38,7 +39,7 @@ var kbStatusFields = []string{
 	"is_processing", "processing_count",
 }
 
-// NewCmdStatus builds `weknora kb status <id>`.
+// NewCmdStatus builds `gamelib kb status <id>`.
 func NewCmdStatus(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status <kb-id>",
@@ -48,12 +49,12 @@ func NewCmdStatus(f *cmdutil.Factory) *cobra.Command {
 1 HTTP call:
   reachable / knowledge_count / chunk_count / is_processing / processing_count
 
-For deep verification including failed_count, use 'weknora kb check <id>'
+For deep verification including failed_count, use 'gamelib kb check <id>'
 (1 + N HTTP, pages the doc list with parse_status=failed).
 
-For full metadata (config / pinned / tenant), use 'weknora kb view <id>'.`,
-		Example: `  weknora kb status kb_abc
-  weknora kb status kb_abc --format json`,
+For full metadata (config / pinned / tenant), use 'gamelib kb view <id>'.`,
+		Example: `  gamelib kb status kb_abc
+  gamelib kb status kb_abc --format json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			fopts, err := cmdutil.CheckFormatFlag(c)
@@ -76,7 +77,7 @@ For full metadata (config / pinned / tenant), use 'weknora kb view <id>'.`,
 	cmdutil.SetAgentHelp(cmd, cmdutil.AgentHelp{
 		UsedFor:       "shallow health probe of a knowledge base (one HTTP call): reachability, no failed-doc aggregation",
 		RequiredFlags: []string{"<kb-id> (positional)"},
-		Examples:      []string{"weknora kb status kb_abc"},
+		Examples:      []string{"gamelib kb status kb_abc"},
 		Output:        "envelope.data is {id, reachable, retrieval_ready, ...}; retrieval_ready=false means no embedding model is bound (run `kb config set`), so the KB cannot index/retrieve; use `kb check` for deep failed-doc aggregation",
 	})
 	return cmd
@@ -95,6 +96,7 @@ func runStatus(ctx context.Context, svc StatusService, id string) (*StatusResult
 		Reachable:       true,
 		RetrievalReady:  kb.EmbeddingModelID != "",
 		KnowledgeCount:  kb.KnowledgeCount,
+		kbType:          kb.Type,
 		ChunkCount:      kb.ChunkCount,
 		IsProcessing:    kb.IsProcessing,
 		ProcessingCount: kb.ProcessingCount,
@@ -122,7 +124,9 @@ func writeStatusText(w io.Writer, res *StatusResult) error {
 	}
 	fmt.Fprintf(w, "Retrieval:    %v%s\n", res.RetrievalReady, retrievalHint(res.RetrievalReady))
 	fmt.Fprintf(w, "Knowledge:    %d\n", res.KnowledgeCount)
-	fmt.Fprintf(w, "Chunks:       %d\n", res.ChunkCount)
+	if err := writeChunkCount(w, res.kbType, res.ChunkCount); err != nil {
+		return err
+	}
 	fmt.Fprintf(w, "Processing:   %v (%d active)\n", res.IsProcessing, res.ProcessingCount)
 	return nil
 }
@@ -132,8 +136,18 @@ func retrievalHint(ready bool) string {
 	if ready {
 		return ""
 	}
-	return "  ← no embedding model bound; run `weknora kb config set <id>`"
+	return "  ← no embedding model bound; run `gamelib kb config set <id>`"
 }
 
 // compile-time check: SDK client satisfies StatusService.
 var _ StatusService = (*sdk.Client)(nil)
+
+func writeChunkCount(w io.Writer, kbType string, count int64) error {
+	// The server counts documents for document KBs and chunks for FAQ KBs.
+	if kbType == "document" && count == 0 {
+		_, err := fmt.Fprintln(w, "Chunks:       not reported for document knowledge bases")
+		return err
+	}
+	_, err := fmt.Fprintf(w, "Chunks:       %d\n", count)
+	return err
+}

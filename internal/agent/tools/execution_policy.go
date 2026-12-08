@@ -7,7 +7,7 @@ func CanRunConcurrently(name string) bool {
 	switch name {
 	case ToolSearchKnowledge, ToolReadDocument, ToolListDocuments,
 		ToolQueryKnowledgeGraph, ToolSearchConversations,
-		ToolSearchMemory, ToolDataSchema, ToolWebSearch, ToolWebFetch,
+		ToolSearchMemory, ToolDataSchema, ToolWebSearch, ToolYouTubeSearch, ToolSteamDBSearch, ToolWebFetch,
 		ToolReadFile, ToolListSandboxFiles,
 		ToolWikiSearch, ToolWikiReadPage, ToolWikiReadIssue:
 		return true

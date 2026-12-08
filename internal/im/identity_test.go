@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 func TestWithIMIdentity(t *testing.T) {
@@ -55,7 +55,7 @@ func TestWithIMIdentity(t *testing.T) {
 }
 
 func TestWithIMIdentityUsesDeploymentDefaultWithoutChannelLocale(t *testing.T) {
-	t.Setenv("WEKNORA_LANGUAGE", "ko-KR")
+	t.Setenv("GAMELIB_LANGUAGE", "ko-KR")
 	ctx := context.WithValue(context.Background(), types.LanguageContextKey, "en-US")
 	ctx = withIMIdentity(ctx, &IMChannel{ID: "channel-1", TenantID: 42}, nil)
 

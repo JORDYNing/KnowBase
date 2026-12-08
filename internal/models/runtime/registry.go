@@ -5,12 +5,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Tencent/WeKnora/internal/models"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/catalog"
-	"github.com/Tencent/WeKnora/internal/models/internal/configcopy"
-	"github.com/Tencent/WeKnora/internal/models/providers"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/catalog"
+	"github.com/JORDYNing/KnowBase/internal/models/internal/configcopy"
+	"github.com/JORDYNing/KnowBase/internal/models/providers"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // Provider combines a provider definition with a catalog from the same runtime
@@ -131,7 +131,7 @@ func (rt *Runtime) selectProvider(id, baseURL string) *Provider {
 	if p, ok := rt.providers[id]; ok {
 		return p
 	}
-	return rt.providers[providers.GenericID]
+	return nil
 }
 
 func detectByURL(definitions map[string]*Provider, baseURL string) string {

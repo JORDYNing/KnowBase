@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/infrastructure/docparser/anydoc"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/infrastructure/docparser/anydoc"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // TestEmbeddedVectorImageLinksResolve guards the string contract between

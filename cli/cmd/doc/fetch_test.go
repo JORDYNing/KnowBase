@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/cli/internal/cmdutil"
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/cmdutil"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 // fakeFetchSvc captures call arguments and returns canned responses.
@@ -135,6 +135,7 @@ func TestFetch_DuplicateURL_Maps_resource_already_exists(t *testing.T) {
 	var typed *cmdutil.Error
 	require.ErrorAs(t, err, &typed)
 	assert.Equal(t, cmdutil.CodeResourceAlreadyExists, typed.Code)
+	assert.Equal(t, map[string]string{"knowledge_id": "doc_existing"}, typed.Detail)
 }
 
 func TestFetch_ServerError_Wraps(t *testing.T) {

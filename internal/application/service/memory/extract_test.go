@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/require"
 )
@@ -107,6 +107,22 @@ func TestExtractionPrefersTheConfiguredModel(t *testing.T) {
 		ChatModelID: "expensive-conversation-model",
 	})))
 	require.Equal(t, "cheap-model", models.requestedModelID)
+}
+
+func TestExtractionUsesWorkspaceUtilityWithoutRequestContext(t *testing.T) {
+	svc, tenantRepo, messages, models, _ := newExtractionHarness(t)
+	tenantRepo.set(7, &types.MemoryConfig{Enabled: true, WriteMode: types.MemoryWriteAuto})
+	messages.messages = []*types.Message{{ID: "m", Role: "user", Content: "hello"}}
+	models.response = `{"memories":[]}`
+	models.workspaceModels = []*types.Model{
+		{ID: "chat", Type: types.ModelTypeKnowledgeQA, Status: types.ModelStatusActive, IsDefault: true},
+		{ID: "utility", Type: types.ModelTypeKnowledgeQA, Status: types.ModelStatusActive},
+	}
+	(&types.DefaultSettings{UtilityModelID: "utility"}).ApplyModelDefaults(models.workspaceModels)
+	require.NoError(t, svc.Handle(context.Background(), extractTask(t, types.MemoryExtractPayload{
+		TenantID: 7, SubjectID: "web_user:alice", SessionID: "s", MessageID: "m",
+	})))
+	require.Equal(t, "utility", models.requestedModelID)
 }
 
 // TestExtractionReadsOnlyUserMessages is a prompt-injection guard: a document

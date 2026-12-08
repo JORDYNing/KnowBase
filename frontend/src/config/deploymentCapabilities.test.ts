@@ -9,29 +9,14 @@ import {
 } from './deploymentCapabilities'
 
 test('capability filtering is fail-open unless backend explicitly disables a feature', () => {
-  assert.equal(isDeploymentCapabilitySupported({}, 'organizations'), true)
+  assert.equal(isDeploymentCapabilitySupported({}, 'agents'), true)
 
   const capabilities: DeploymentCapabilityMap = {
-    organizations: { supported: false, reason: 'not_supported_in_lite' },
+    'integrations.api': { supported: false, reason: 'feature_disabled' },
     agents: { supported: true },
   }
-  assert.equal(isDeploymentCapabilitySupported(capabilities, 'organizations'), false)
+  assert.equal(isDeploymentCapabilitySupported(capabilities, 'integrations.api'), false)
   assert.equal(isDeploymentCapabilitySupported(capabilities, 'agents'), true)
-})
-
-test('organizations stay hidden in lite even when capabilities fail open', () => {
-  assert.equal(
-    isDeploymentCapabilitySupported({}, 'organizations', { liteMode: true }),
-    false,
-  )
-  assert.equal(
-    isDeploymentCapabilitySupported({}, 'organizations', { edition: 'lite' }),
-    false,
-  )
-  assert.equal(
-    isDeploymentCapabilitySupported({}, 'agents', { liteMode: true }),
-    true,
-  )
 })
 
 test('only route-backed settings sections require deployment capabilities', () => {
@@ -97,6 +82,24 @@ test('remote sandbox capability fails closed', () => {
   assert.equal(isDeploymentCapabilitySupported({}, 'settings.sandbox.remote'), false)
   assert.equal(
     isDeploymentCapabilitySupported({ 'settings.sandbox.remote': { supported: true } }, 'settings.sandbox.remote'),
+    true,
+  )
+})
+
+test('user allocation stays hidden unless the deployment explicitly enables it', () => {
+  assert.equal(isDeploymentCapabilitySupported({}, 'settings.sandbox.user_allocation'), false)
+  assert.equal(
+    isDeploymentCapabilitySupported(
+      { 'settings.sandbox.user_allocation': { supported: false, reason: 'deployment_gate_off' } },
+      'settings.sandbox.user_allocation',
+    ),
+    false,
+  )
+  assert.equal(
+    isDeploymentCapabilitySupported(
+      { 'settings.sandbox.user_allocation': { supported: true } },
+      'settings.sandbox.user_allocation',
+    ),
     true,
   )
 })

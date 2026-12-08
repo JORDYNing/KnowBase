@@ -8,9 +8,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 )
 
@@ -92,17 +92,19 @@ func (f *fakeEmbedChannelService) LookupEnabledChannel(
 }
 
 func (f *fakeEmbedChannelService) IssueSessionToken(
-	ctx context.Context, channelID string,
+	_ context.Context, _, _ string,
 ) (string, int, error) {
 	return "ems_testtoken", 1800, nil
 }
 
-func (f *fakeEmbedChannelService) ResolveSessionToken(ctx context.Context, token string) (string, error) {
+func (f *fakeEmbedChannelService) ResolveSessionToken(
+	_ context.Context, token string,
+) (*types.EmbedSessionGrant, error) {
 	channelID, ok := f.sessions[token]
 	if !ok {
-		return "", service.ErrEmbedTokenInvalid
+		return nil, service.ErrEmbedTokenInvalid
 	}
-	return channelID, nil
+	return &types.EmbedSessionGrant{ChannelID: channelID}, nil
 }
 
 func (f *fakeEmbedChannelService) PublicConfig(
@@ -129,6 +131,16 @@ func (f *fakeEmbedChannelService) IssuePreviewSession(
 	return "", 0, nil
 }
 
+func (f *fakeEmbedChannelService) EmbedFileScope(
+	context.Context, *types.EmbedChannel,
+) types.EmbedFileScope {
+	return types.EmbedFileScope{}
+}
+
+func (f *fakeEmbedChannelService) EmbedMCPServiceAllowed(context.Context, *types.EmbedChannel, string) (bool, error) {
+	return true, nil
+}
+
 func (f *fakeEmbedChannelService) EmbedDisplayTitle(ctx context.Context, ch *types.EmbedChannel) string {
 	return ""
 }
@@ -151,6 +163,10 @@ func (f *fakeTenantService) GetTenantsByIDs(ctx context.Context, ids []uint64) (
 
 func (f *fakeTenantService) UpdateTenant(ctx context.Context, tenant *types.Tenant) (*types.Tenant, error) {
 	return nil, nil
+}
+
+func (f *fakeTenantService) SetChatHistoryConfig(context.Context, uint64, *types.ChatHistoryConfig) error {
+	panic("unexpected chat history configuration update")
 }
 
 func (f *fakeTenantService) DeleteTenant(ctx context.Context, id uint64) error {
@@ -179,10 +195,6 @@ func (f *fakeTenantService) GetTenantByIDForUser(
 	ctx context.Context, tenantID uint64, userID string,
 ) (*types.Tenant, error) {
 	return f.tenant, nil
-}
-
-func (f *fakeTenantService) GetWeKnoraCloudCredentials(ctx context.Context) *types.WeKnoraCloudCredentials {
-	return nil
 }
 
 var (
@@ -549,4 +561,8 @@ func TestEmbedAuthHostAllowlist(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (f *fakeTenantService) UpdateTenantProfile(context.Context, uint64, *string, *string) (*types.Tenant, error) {
+	panic("unexpected UpdateTenantProfile call")
 }

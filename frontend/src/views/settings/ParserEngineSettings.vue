@@ -167,11 +167,11 @@
         </section>
 
         <!--
-          Section 2 — 状态信息（DocReader 连接 / WeKnoraCloud 凭证）
+          Section 2 — DocReader 连接状态
           只有有内容时才渲染，避免空 section 空底部分隔线。
         -->
         <section
-          v-if="currentEngine.Name === 'builtin' || currentEngine.Name === 'weknoracloud'"
+          v-if="currentEngine.Name === 'builtin'"
           class="setting-drawer__section"
         >
           <h4 class="setting-drawer__section-title">{{ $t('settings.parser.statusSection', '状态信息') }}</h4>
@@ -195,32 +195,6 @@
             <p class="form-desc">{{ $t('settings.parser.envVarHint') }}</p>
           </div>
 
-          <!--
-            weknoracloud: 凭证状态 — 不再用大块卡片。已配置 / 加载中 / 未配置
-            统一用 inline alert：图标 + 一行文案 + 行尾跳转 link，体量
-            匹配"一条信息"该有的样子。
-          -->
-          <template v-if="currentEngine.Name === 'weknoracloud'">
-            <div v-if="wkcState === 'configured'" class="inline-alert inline-alert--ok">
-              <t-icon name="check-circle-filled" class="inline-alert__icon" />
-              <span>{{ $t('settings.weknoraCloud.credentialConfigured') }}</span>
-            </div>
-            <div v-else-if="wkcState === 'loading'" class="inline-alert">
-              <t-icon name="loading" class="inline-alert__icon spinning" />
-              <span>{{ $t('settings.weknoraCloud.checkingStatus') }}</span>
-            </div>
-            <div v-else class="inline-alert inline-alert--warn">
-              <t-icon name="error-circle-filled" class="inline-alert__icon" />
-              <span class="inline-alert__text">
-                <span v-if="wkcState === 'expired'">{{ $t('settings.weknoraCloud.credentialExpired') }}</span>
-                <span v-else>{{ $t('settings.weknoraCloud.unconfigured') }}</span>
-              </span>
-              <a class="inline-alert__action" @click="goToWkcSettings">
-                {{ $t('settings.weknoraCloud.goToSettings') }}
-                <t-icon name="chevron-right" />
-              </a>
-            </div>
-          </template>
         </section>
 
         <!-- Section 3 — mineru 自建配置 -->
@@ -282,6 +256,14 @@
               <t-option value="hybrid-auto-engine" label="hybrid-auto-engine" />
               <t-option value="hybrid-http-client" label="hybrid-http-client" />
             </t-select>
+          </div>
+          <div class="form-item" v-if="config.mineru_model?.startsWith('hybrid-')">
+            <label class="form-label">{{ $t('settings.parser.mineruEffortLabel') }}</label>
+            <t-select v-model="config.mineru_effort" :placeholder="$t('settings.parser.mineruEffortDefault')" clearable>
+              <t-option value="medium" label="medium" />
+              <t-option value="high" label="high" />
+            </t-select>
+            <p class="form-desc">{{ $t('settings.parser.mineruEffortHint') }}</p>
           </div>
           <div class="form-item">
             <label class="form-label">vLLM {{ $t('settings.parser.serverUrl') }}</label>
@@ -409,9 +391,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useUIStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
 import { MessagePlugin } from 'tdesign-vue-next'
 import SettingDrawer from '@/components/settings/SettingDrawer.vue'
@@ -423,17 +404,14 @@ import {
   type ParserEngineInfo,
   type ParserEngineConfig,
 } from '@/api/system'
-import { getWeKnoraCloudStatus } from '@/api/model'
 
 const { t } = useI18n()
-const uiStore = useUIStore()
 const authStore = useAuthStore()
 
 const CONFIGURABLE_ENGINES = new Set(['mineru', 'mineru_cloud', 'paddleocr_vl', 'paddleocr_vl_cloud'])
 
 /** 各解析引擎的项目/官方文档地址 */
 const ENGINE_DOC_LINKS: Record<string, string> = {
-  weknoracloud: 'https://developers.weixin.qq.com/doc/aispeech/knowledge/atomic_capability/atomic_interface.html',
   markitdown: 'https://github.com/microsoft/markitdown',
   mineru: 'https://github.com/opendatalab/MinerU',
   mineru_cloud: 'https://mineru.net/apiManage/docs',
@@ -450,6 +428,7 @@ const DEFAULT_PARSER_CONFIG: ParserEngineConfig = {
   mineru_server_api_key: '',
   mineru_tier: '',
   mineru_model: 'pipeline',
+  mineru_effort: '',
   mineru_vlm_server_url: '',
   mineru_enable_formula: true,
   mineru_enable_table: true,
@@ -507,7 +486,6 @@ const needsTestButton = computed(() => {
 /** 固定展示顺序，未列出的引擎排在末尾按名称排序 */
 const ENGINE_ORDER: Record<string, number> = {
   builtin: 0,
-  weknoracloud: 1,
   simple: 2,
   anydoc: 3,
   markitdown: 4,
@@ -591,6 +569,7 @@ async function loadConfig() {
       mineru_server_api_key: data?.mineru_server_api_key ?? DEFAULT_PARSER_CONFIG.mineru_server_api_key ?? '',
       mineru_tier: data?.mineru_tier ?? DEFAULT_PARSER_CONFIG.mineru_tier ?? '',
       mineru_model: data?.mineru_model ?? DEFAULT_PARSER_CONFIG.mineru_model ?? '',
+      mineru_effort: data?.mineru_effort ?? DEFAULT_PARSER_CONFIG.mineru_effort ?? '',
       mineru_vlm_server_url: data?.mineru_vlm_server_url ?? DEFAULT_PARSER_CONFIG.mineru_vlm_server_url ?? '',
       mineru_enable_formula: data?.mineru_enable_formula ?? DEFAULT_PARSER_CONFIG.mineru_enable_formula ?? true,
       mineru_enable_table: data?.mineru_enable_table ?? DEFAULT_PARSER_CONFIG.mineru_enable_table ?? true,
@@ -618,7 +597,7 @@ async function loadConfig() {
 async function loadAll() {
   loading.value = true
   error.value = ''
-  await Promise.all([loadEngines(), loadConfig(), checkWkcStatus()])
+  await Promise.all([loadEngines(), loadConfig()])
   loading.value = false
 }
 
@@ -631,6 +610,7 @@ function buildConfigPayload(): ParserEngineConfig {
     mineru_server_api_key: config.value.mineru_server_api_key?.trim() ?? '',
     mineru_tier: config.value.mineru_tier?.trim() ?? '',
     mineru_model: config.value.mineru_model?.trim() ?? '',
+    mineru_effort: config.value.mineru_effort ?? '',
     mineru_vlm_server_url: config.value.mineru_vlm_server_url?.trim() ?? '',
     mineru_enable_formula: config.value.mineru_enable_formula,
     mineru_enable_table: config.value.mineru_enable_table,
@@ -723,33 +703,6 @@ async function onSave() {
   }
 }
 
-// ---- WeKnoraCloud 凭证状态 ----
-const wkcState = ref<'loading' | 'unconfigured' | 'configured' | 'expired'>('loading')
-
-async function checkWkcStatus() {
-  wkcState.value = 'loading'
-  try {
-    const status = await getWeKnoraCloudStatus()
-    if (status.needs_reinit) {
-      wkcState.value = 'expired'
-    } else if (status.has_models) {
-      wkcState.value = 'configured'
-    } else {
-      wkcState.value = 'unconfigured'
-    }
-  } catch {
-    wkcState.value = 'unconfigured'
-  }
-}
-
-async function goToWkcSettings() {
-  if (uiStore.showSettingsModal) {
-    uiStore.closeSettings()
-    await nextTick()
-  }
-  uiStore.openSettings('weknoracloud')
-}
-
 onMounted(loadAll)
 </script>
 
@@ -820,11 +773,8 @@ onMounted(loadAll)
   .provider-card-badge-color(#0052d9);
 }
 
-// 解析引擎徽章配色 —— 内置/官方系绿，外部工具按性质各取一色。
+// 解析引擎徽章配色 —— 内置/官方系蓝，外部工具按性质各取一色。
 .engine-card--builtin .engine-card__badge,
-.engine-card--weknoracloud .engine-card__badge {
-  .provider-card-badge-color(#07c05f);
-}
 .engine-card--simple .engine-card__badge {
   .provider-card-badge-color(#464646);
 }
@@ -898,7 +848,7 @@ onMounted(loadAll)
 }
 
 // ---- 抽屉内容 — 与 ModelEditorDialog 同款约定 ----
-// .form-item / .form-label / .form-desc / .weknoracloud-hint / .api-test
+// .form-item / .form-label / .form-desc / .api-test
 // 参照 frontend/src/components/ModelEditorDialog.vue 的命名与字号/间距
 .form-item {
   margin-bottom: 0;
@@ -996,7 +946,7 @@ onMounted(loadAll)
   letter-spacing: 0.02em;
 }
 
-// ---- Inline alert（替代之前的 .weknoracloud-hint 卡片） ----
+// ---- Inline alert ----
 // 一行内表达 "状态信号 + 一句话 + 跳转 link"，无外框/无 3px 左边，
 // 视觉重量与一行文字相当，section 内不会再被一个独立卡片打断。
 .inline-alert {
@@ -1146,10 +1096,6 @@ onMounted(loadAll)
 -->
 <style lang="less">
 .parser-engine-drawer--builtin .setting-drawer__header-icon,
-.parser-engine-drawer--weknoracloud .setting-drawer__header-icon {
-  background: color-mix(in srgb, var(--td-brand-color) 12%, transparent);
-  color: #07C05F;
-}
 .parser-engine-drawer--simple .setting-drawer__header-icon {
   background: rgba(70, 70, 70, 0.1);
   color: #464646;

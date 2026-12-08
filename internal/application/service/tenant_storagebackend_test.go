@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -20,7 +20,7 @@ func TestCreateTenantCreatesConcreteDefaultStorageBackend(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&types.Tenant{}, &types.StorageBackend{}))
 	tenantRepo := repository.NewTenantRepository(db)
 	storageRepo := repository.NewStorageBackendRepository(db)
-	tenantSvc := service.NewTenantService(tenantRepo, storageRepo)
+	tenantSvc := service.NewTenantService(tenantRepo, storageRepo, nil)
 
 	tenant, err := tenantSvc.CreateTenant(context.Background(), &types.Tenant{Name: "workspace"})
 	require.NoError(t, err)

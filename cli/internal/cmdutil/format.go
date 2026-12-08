@@ -8,10 +8,11 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/itchyny/gojq"
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/format"
-	"github.com/Tencent/WeKnora/cli/internal/output"
+	"github.com/JORDYNing/KnowBase/cli/internal/format"
+	"github.com/JORDYNing/KnowBase/cli/internal/output"
 )
 
 // FormatMode is the resolved --format value (typed enum).
@@ -23,7 +24,7 @@ const (
 	FormatNDJSON FormatMode = "ndjson"
 )
 
-// DefaultFormatMode is the mode used when neither --format nor WEKNORA_FORMAT
+// DefaultFormatMode is the mode used when neither --format nor GAMELIB_FORMAT
 // is set. Single source of truth shared by FormatOptions.ResolveDefault and
 // cmd.resolveFormatEarly (the early cobra-parse-error path) so the two cannot
 // drift on what "no flag" defaults to.
@@ -85,11 +86,20 @@ func CheckFormatFlag(cmd *cobra.Command) (*FormatOptions, error) {
 	if f := cmd.Flags().Lookup("jq"); f != nil {
 		fopts.JQ = f.Value.String()
 	}
-	// --jq only meaningful for JSON-shaped output. Reject the explicit
-	// `--format text --jq ...` combination; the `--jq` with --format unset
-	// case is handled by ResolveDefault.
-	if fopts.JQ != "" && fopts.Mode == FormatText {
+	// --jq only makes sense for JSON-shaped output. Validate the effective
+	// mode before syntax so text selected by the environment has the same
+	// format error priority as an explicit text flag.
+	effectiveMode := fopts.Mode
+	if effectiveMode == "" {
+		effectiveMode = FormatMode(os.Getenv("GAMELIB_FORMAT"))
+	}
+	if fopts.JQ != "" && effectiveMode == FormatText {
 		return nil, NewFlagError(errors.New("--jq requires --format json|ndjson"))
+	}
+	if fopts.JQ != "" {
+		if _, err := gojq.Parse(fopts.JQ); err != nil {
+			return nil, mapJQError(&format.JQError{Err: fmt.Errorf("jq parse: %w", err)})
+		}
 	}
 	return fopts, nil
 }
@@ -159,9 +169,9 @@ func mapJQError(err error) error {
 // human-readable output with `--format text`.
 func (o *FormatOptions) ResolveDefault(tty bool) {
 	o.TTY = tty
-	// Apply WEKNORA_FORMAT before the hard default so the documented
+	// Apply GAMELIB_FORMAT before the hard default so the documented
 	// precedence holds: explicit --format (already set on o.Mode by
-	// CheckFormatFlag) > WEKNORA_FORMAT > DefaultFormatMode. FromEnv is a
+	// CheckFormatFlag) > GAMELIB_FORMAT > DefaultFormatMode. FromEnv is a
 	// no-op when --format was passed. Folded in here because nearly every
 	// command calls ResolveDefault but only a couple called FromEnv, so the
 	// env var was silently ignored on success output across the CLI.
@@ -171,7 +181,7 @@ func (o *FormatOptions) ResolveDefault(tty bool) {
 	}
 }
 
-// FromEnv reads WEKNORA_FORMAT and applies it when Mode hasn't been set
+// FromEnv reads GAMELIB_FORMAT and applies it when Mode hasn't been set
 // by --format. ResolveDefault now calls this, so commands get the env var
 // applied automatically; explicit callers (e.g. the root PersistentPreRunE,
 // which resolves the error-envelope mode before any command RunE) remain
@@ -183,7 +193,7 @@ func (o *FormatOptions) FromEnv() {
 	if o.Mode != "" {
 		return
 	}
-	v := os.Getenv("WEKNORA_FORMAT")
+	v := os.Getenv("GAMELIB_FORMAT")
 	switch v {
 	case "text", "json", "ndjson":
 		o.Mode = FormatMode(v)

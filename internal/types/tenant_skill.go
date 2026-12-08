@@ -58,7 +58,7 @@ type TenantSkillEntity struct {
 	CatalogID string `gorm:"type:varchar(36);index"`
 
 	// Name is the SKILL.md frontmatter name and the directory under
-	// /opt/weknora/tenant/skills. Same-name reinstalls keep this value so the
+	// /opt/gamelib/tenant/skills. Same-name reinstalls keep this value so the
 	// image path stays stable.
 	Name        string `gorm:"type:varchar(255);not null"`
 	Version     string `gorm:"type:varchar(64)"`
@@ -75,6 +75,10 @@ type TenantSkillEntity struct {
 	// Enabled controls visibility to the agent only. The files stay in the
 	// image either way; removal is a separate flow that rebuilds the snapshot.
 	Enabled bool `gorm:"default:true"`
+
+	// Builtin marks a row the backend synthesized for this run. It is not a
+	// database column and it has no uploaded bundle.
+	Builtin bool `json:"-" gorm:"-"`
 
 	// InstalledSnapshotID is the snapshot produced by this skill's install,
 	// kept for audit and chain troubleshooting.

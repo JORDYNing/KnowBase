@@ -78,8 +78,8 @@ import (
 	_ "embed"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 //go:embed assets/volcengine.svg
@@ -210,7 +210,7 @@ func newVolcengineProvider() *Definition {
 			// 1024; encoding_format defaults to float and the reference's own
 			// curl sends it. `instructions` is documented too and deliberately
 			// not declared: like Jina's task it changes the document vectors
-			// (Tencent/WeKnora#1401).
+			// (upstream issue #1401).
 			Embeddings: api.EmbeddingsCompat{
 				SendEncodingFormat: api.Ptr(true),
 				DimensionsField:    api.Ptr("dimensions"),

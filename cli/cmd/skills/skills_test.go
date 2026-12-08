@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	skillsfs "github.com/Tencent/WeKnora/cli/skills"
+	skillsfs "github.com/JORDYNing/KnowBase/cli/skills"
 )
 
 // TestEmbeddedSkillsPresent: the binary embeds the bundled skills with their
@@ -18,7 +18,9 @@ func TestEmbeddedSkillsPresent(t *testing.T) {
 	skills, err := skillsfs.List()
 	require.NoError(t, err)
 	require.NotEmpty(t, skills, "at least one skill must be embedded")
+	var names []string
 	for _, s := range skills {
+		names = append(names, s.Name)
 		assert.NotEmpty(t, s.Files, "%s must embed files", s.Name)
 		var hasMD bool
 		for _, f := range s.Files {
@@ -28,6 +30,7 @@ func TestEmbeddedSkillsPresent(t *testing.T) {
 		}
 		assert.True(t, hasMD, "%s must embed a SKILL.md", s.Name)
 	}
+	assert.Equal(t, []string{"gamelib-rag-search", "gamelib-shared"}, names)
 }
 
 // TestWriteSkills_WritesAndIsIdempotent: install writes every embedded file
@@ -87,6 +90,9 @@ func TestResolveDir_ExpandsTilde(t *testing.T) {
 	assert.Equal(t, filepath.Join(home, "agents", "skills"), got)
 	assert.NotContains(t, got, "~", "~ must be expanded, not left literal")
 
+	native, err := resolveDir("~" + string(filepath.Separator) + "agents" + string(filepath.Separator) + "skills")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(home, "agents", "skills"), native)
 	bare, err := resolveDir("~")
 	require.NoError(t, err)
 	assert.Equal(t, home, bare)
@@ -95,4 +101,17 @@ func TestResolveDir_ExpandsTilde(t *testing.T) {
 	lit, err := resolveDir("/tmp/a~b")
 	require.NoError(t, err)
 	assert.Equal(t, "/tmp/a~b", lit)
+}
+
+func TestWriteSkillsRejectsDirectoryInPlaceOfFile(t *testing.T) {
+	dir := t.TempDir()
+	skills, err := skillsfs.List()
+	require.NoError(t, err)
+	collision := filepath.Join(dir, skills[0].Files[0])
+	require.NoError(t, os.MkdirAll(collision, 0o755))
+	_, err = writeSkills(skills, dir, false)
+	require.ErrorContains(t, err, collision)
+	info, err := os.Stat(collision)
+	require.NoError(t, err)
+	assert.True(t, info.IsDir())
 }

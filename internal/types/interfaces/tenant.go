@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // TenantService defines the tenant service interface
@@ -21,6 +21,11 @@ type TenantService interface {
 	ListTenants(ctx context.Context) ([]*types.Tenant, error)
 	// UpdateTenant updates a tenant
 	UpdateTenant(ctx context.Context, tenant *types.Tenant) (*types.Tenant, error)
+	// SetChatHistoryConfig persists only this setting. MessageService serializes
+	// calls with history indexing/cleanup; generic tenant updates must not write it.
+	SetChatHistoryConfig(ctx context.Context, tenantID uint64, config *types.ChatHistoryConfig) error
+	// UpdateTenantProfile changes only supplied display fields, including an empty description.
+	UpdateTenantProfile(ctx context.Context, id uint64, name, description *string) (*types.Tenant, error)
 	// DeleteTenant deletes a tenant
 	DeleteTenant(ctx context.Context, id uint64) error
 	// ListAllTenants lists all tenants (for users with cross-tenant access permission)
@@ -36,8 +41,6 @@ type TenantService interface {
 	SearchTenants(ctx context.Context, keyword string, tenantID uint64, page, pageSize int) ([]*types.Tenant, int64, error)
 	// GetTenantByIDForUser gets a tenant by ID with permission check
 	GetTenantByIDForUser(ctx context.Context, tenantID uint64, userID string) (*types.Tenant, error)
-	// GetWeKnoraCloudCredentials returns the decrypted WeKnoraCloud credentials for the current tenant.
-	GetWeKnoraCloudCredentials(ctx context.Context) *types.WeKnoraCloudCredentials
 }
 
 // TenantRepository defines the tenant repository interface
@@ -54,6 +57,10 @@ type TenantRepository interface {
 	SearchTenants(ctx context.Context, keyword string, tenantID uint64, page, pageSize int) ([]*types.Tenant, int64, error)
 	// UpdateTenant updates a tenant
 	UpdateTenant(ctx context.Context, tenant *types.Tenant) error
+	// SetChatHistoryConfig is the only update path for the managed history config.
+	SetChatHistoryConfig(ctx context.Context, tenantID uint64, config *types.ChatHistoryConfig) error
+	// UpdateTenantProfile changes only supplied display fields.
+	UpdateTenantProfile(ctx context.Context, id uint64, name, description *string) error
 	// DeleteTenant deletes a tenant
 	DeleteTenant(ctx context.Context, id uint64) error
 	// AdjustStorageUsed adjusts the storage used for a tenant

@@ -7,19 +7,19 @@ package runtime_test
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/providers"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // legacyProviderIDs is the complete set of parameters.provider values the
-// pre-catalog code could write: provider.AllProviders() plus weknoracloud,
+// pre-catalog code could write: provider.AllProviders() plus retired providers,
 // as of internal/models/provider/provider.go before the refactor.
 var legacyProviderIDs = []string{
-	"generic", "weknoracloud", "aliyun", "zhipu", "volcengine", "hunyuan",
+	"generic", "aliyun", "zhipu", "volcengine", "hunyuan",
 	"siliconflow", "deepseek", "minimax", "moonshot", "modelscope", "qianfan",
 	"qiniu", "openai", "anthropic", "gemini", "openrouter", "litellm",
 	"requesty", "jina", "mimo", "longcat", "lkeap", "gpustack", "nvidia",
@@ -78,11 +78,6 @@ func legacyRows() []legacyRow {
 			params: types.ModelParameters{},
 		},
 		{
-			name:  "provider id a hand-edited row invented",
-			model: "grok-4", typ: types.ModelTypeKnowledgeQA,
-			params: types.ModelParameters{Provider: "xai", BaseURL: "https://api.x.ai/v1"},
-		},
-		{
 			name: "VLM row", model: "qwen-vl-max", typ: types.ModelTypeVLLM,
 			params: types.ModelParameters{
 				Provider: "aliyun", BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -93,14 +88,6 @@ func legacyRows() []legacyRow {
 			name: "local Ollama VLM row (interface_type ollama)", model: "llava:13b", typ: types.ModelTypeVLLM,
 			params: types.ModelParameters{
 				InterfaceType: "ollama", ParameterSize: "13B", BaseURL: "http://localhost:11434",
-			},
-		},
-		{
-			name: "WeKnoraCloud row with app credentials", model: "weknora-chat", typ: types.ModelTypeKnowledgeQA,
-			params: types.ModelParameters{
-				Provider: "weknoracloud", BaseURL: "https://weknora.weixin.qq.com",
-				AppID: "app", AppSecret: "secret",
-				ExtraConfig: map[string]string{"remote_model_name": "hunyuan-turbos"},
 			},
 		},
 		{
@@ -335,22 +322,17 @@ func TestLegacyRemoteModelNameHonoured(t *testing.T) {
 	}
 }
 
-// TestUnknownProviderFallsBackToGeneric checks the reverse direction: a row
-// naming a provider this build does not ship degrades to the generic
-// OpenAI-compatible baseline instead of failing the write.
-func TestUnknownProviderFallsBackToGeneric(t *testing.T) {
+// Unknown explicit providers remain stored but cannot execute through a fallback.
+func TestUnknownProviderIsUnavailable(t *testing.T) {
 	resolved, err := modelruntime.Resolve(modelruntime.Ref{
-		Provider: "a-vendor-from-the-future", Model: "m",
-		BaseURL: "https://example.com/v1", ModelType: types.ModelTypeKnowledgeQA,
+		Provider: "a-vendor-from-the-future", Model: "m", BaseURL: "https://example.com/v1",
+		ModelType: types.ModelTypeKnowledgeQA,
 	})
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
+	if err == nil || resolved != nil {
+		t.Fatal("unknown provider must be unavailable")
 	}
-	if resolved.Vendor.ID != providers.GenericID {
-		t.Fatalf("unknown provider resolved to %q, want %q", resolved.Vendor.ID, providers.GenericID)
-	}
-	if resolved.API != api.APIOpenAICompletions {
-		t.Fatalf("unknown provider resolved to protocol %q", resolved.API)
+	if !strings.Contains(err.Error(), "不可用，请重新配置") {
+		t.Fatalf("unhelpful error: %v", err)
 	}
 }
 
@@ -415,7 +397,7 @@ func TestLegacyStoredBaseURLSelectsSameProtocol(t *testing.T) {
 // {"api": "v1"} therefore fails PUT /models/{id} with 400 and fails every
 // chat call, even though nothing about that row changed.
 //
-// Nothing in WeKnora ever wrote this key, so only hand-built rows and
+// Nothing in Gamelib ever wrote this key, so only hand-built rows and
 // hand-written builtin_models.yaml entries are affected. If that is judged too
 // sharp, the fix is to ignore an unparseable extra_config.api in Resolve and
 // keep the strict check for Spec.API, which no old row can carry.

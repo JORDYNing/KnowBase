@@ -9,14 +9,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/common"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/middleware/asynqdl"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/common"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/middleware/asynqdl"
+	"github.com/JORDYNing/KnowBase/internal/tracing/langfuse"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/hibiken/asynq"
 	"go.uber.org/dig"
 )
@@ -57,11 +58,11 @@ type AsynqTaskParams struct {
 // raise the default to 500ms while still allowing operators to tune via env.
 const defaultRedisOpTimeoutMs = 500
 
-// readRedisOpTimeoutMs reads WEKNORA_REDIS_OP_TIMEOUT_MS, falling back to
+// readRedisOpTimeoutMs reads GAMELIB_REDIS_OP_TIMEOUT_MS, falling back to
 // defaultRedisOpTimeoutMs on missing/invalid input. Kept as a separate helper
 // so both ReadTimeout and WriteTimeout share the same source of truth.
 func readRedisOpTimeoutMs() int {
-	if v := strings.TrimSpace(os.Getenv("WEKNORA_REDIS_OP_TIMEOUT_MS")); v != "" {
+	if v := strings.TrimSpace(os.Getenv("GAMELIB_REDIS_OP_TIMEOUT_MS")); v != "" {
 		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
 			return parsed
 		}
@@ -217,7 +218,7 @@ func NewSharedAsynqServer(svc interfaces.SystemSettingService) *asynq.Server {
 
 // NewWikiAsynqServer builds the dedicated wiki pool: QueueWiki only. It runs
 // the shared handler mux but only ever pulls wiki tasks, so its concurrency
-// budget (WEKNORA_WIKI_ASYNQ_CONCURRENCY, default 8) is spent exclusively on
+// budget (GAMELIB_WIKI_ASYNQ_CONCURRENCY, default 8) is spent exclusively on
 // wiki generation. This is the hard capacity isolation that prevents the parse
 // pipeline from starving wiki (and vice-versa) during concurrent uploads.
 func NewWikiAsynqServer(svc interfaces.SystemSettingService) *asynq.Server {
@@ -292,6 +293,7 @@ func RunAsynqServer(params AsynqTaskParams) *asynq.ServeMux {
 
 	// Register knowledge list reparse handler
 	mux.HandleFunc(types.TypeKnowledgeListReparse, params.KnowledgeService.ProcessKnowledgeListReparse)
+	mux.HandleFunc(types.TypeKnowledgeListReembed, params.KnowledgeService.ProcessKnowledgeListReembed)
 
 	// Register index delete handler
 	mux.HandleFunc(types.TypeIndexDelete, params.TagService.ProcessIndexDelete)
@@ -426,11 +428,7 @@ func newDeadLetterKnowledgeFailer(ks interfaces.KnowledgeService, tracker servic
 				probe.Attempt, probe.KnowledgeID)
 			return
 		}
-		errMsg := "task " + t.Type() + " exhausted retries: " + taskErr.Error()
-		// 8KB is the same cap the dead-letter row uses for last_error.
-		if len(errMsg) > 8192 {
-			errMsg = errMsg[:8192]
-		}
+		errMsg := truncateKnowledgeErrorMessage("task " + t.Type() + " exhausted retries: " + taskErr.Error())
 		before, after := *row, *row
 		after.ParseStatus = types.ParseStatusFailed
 		after.ErrorMessage = errMsg
@@ -452,6 +450,22 @@ func newDeadLetterKnowledgeFailer(ks interfaces.KnowledgeService, tracker servic
 		}
 		logger.Infof(ctx, "dead-letter callback: marked knowledge %s as failed (task=%s)", probe.KnowledgeID, t.Type())
 	}
+}
+
+// truncateKnowledgeErrorMessage caps msg at 8KB, the same cap the dead-letter
+// row uses for last_error. The cut backs off to a rune boundary because a
+// partial multi-byte rune is invalid UTF-8, which PostgreSQL rejects, leaving
+// the knowledge stuck in its in-flight status.
+func truncateKnowledgeErrorMessage(msg string) string {
+	const maxLen = 8192
+	if len(msg) <= maxLen {
+		return msg
+	}
+	cut := maxLen
+	for cut > 0 && !utf8.RuneStart(msg[cut]) {
+		cut--
+	}
+	return msg[:cut]
 }
 
 func markKnowledgeListDeleteFailed(
@@ -483,10 +497,7 @@ func markKnowledgeListDeleteFailed(
 		}
 	}
 
-	errMsg := "delete task exhausted retries: " + taskErr.Error()
-	if len(errMsg) > 8192 {
-		errMsg = errMsg[:8192]
-	}
+	errMsg := truncateKnowledgeErrorMessage("delete task exhausted retries: " + taskErr.Error())
 	for _, knowledgeID := range payload.KnowledgeIDs {
 		if knowledgeID == "" {
 			continue

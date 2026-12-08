@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Tencent/WeKnora/internal/im"
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/im"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 )
 
 // NewFactory returns an im.AdapterFactory for channels on the given region's
@@ -41,7 +41,7 @@ func NewFactory(region Region) im.AdapterFactory {
 			return adapter, nil, nil
 
 		case "websocket":
-			client := NewLongConnClient(region, appID, appSecret, apiBaseURL, msgHandler)
+			client := NewLongConnClient(region, appID, appSecret, apiBaseURL, adapter, msgHandler)
 
 			wsCtx, wsCancel := context.WithCancel(context.Background())
 			go func() {

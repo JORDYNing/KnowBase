@@ -9,18 +9,19 @@
 //   - The api command additionally rejects --dry-run on GET (FlagError).
 //
 // Side-effect suppression: the dry-run path must NOT call the SDK, write
-// the keyring, write .weknora/project.yaml, or write download files.
+// the keyring, write .gamelib/project.yaml, or write download files.
 package cmdutil
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
 
-	"github.com/Tencent/WeKnora/cli/internal/iostreams"
-	"github.com/Tencent/WeKnora/cli/internal/output"
+	"github.com/JORDYNing/KnowBase/cli/internal/iostreams"
+	"github.com/JORDYNing/KnowBase/cli/internal/output"
 )
 
 // DryRunPlan describes the would-be action for envelope meta.plan.
@@ -115,13 +116,17 @@ func HandleDryRun(cmd *cobra.Command, dryRun bool, plan DryRunPlan) (handled boo
 // planToMap converts a DryRunPlan to map[string]any so it can populate
 // output.Meta.Plan (which is open-typed). Goes through json to honor the
 // omitempty tags so api-only fields don't leak into mutation envelopes.
+// UseNumber on the way back keeps plan-body numbers above 2^53 exact: the
+// preview must show the payload the command would actually send.
 func planToMap(plan DryRunPlan) (map[string]any, error) {
 	b, err := json.Marshal(plan)
 	if err != nil {
 		return nil, err
 	}
 	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.UseNumber()
+	if err := decoder.Decode(&m); err != nil {
 		return nil, err
 	}
 	return m, nil

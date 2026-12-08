@@ -11,7 +11,7 @@ let transport: { requests: Array<{ url: string; options: { body: string } }> }
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 before(async () => {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    getItem: (key: string) => key === 'weknora_token' ? 'test-token' : null,
+    getItem: (key: string) => key === 'gamelib_token' ? 'test-token' : null,
   } })
   const mocks: Record<string, string> = {
     '@microsoft/fetch-event-source': `export const requests = []; export async function fetchEventSource(url, options) { requests.push({url, options}); }`,
@@ -38,6 +38,23 @@ after(async () => {
   await server?.close()
   if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage)
   else Reflect.deleteProperty(globalThis, 'localStorage')
+})
+
+test('approval reattach identifies the resumed segment without changing ordinary replay', async () => {
+  let stream!: ReturnType<typeof useStream>
+  await renderToString(createSSRApp({ setup() { stream = useStream(); return () => null } }))
+  try {
+    for (const pendingId of [undefined, 'pending/a+b']) {
+      await stream.startStream({
+        session_id: 'session', query: 'message', method: 'GET',
+        url: '/api/v1/sessions/continue-stream', resume_pending_id: pendingId,
+      })
+      assert.equal(stream.error.value, null)
+      const request = transport.requests.at(-1)!
+      assert.equal(request.url, '/api/v1/sessions/continue-stream/session?message_id=message' +
+        (pendingId ? '&resume_pending_id=pending%2Fa%2Bb' : ''))
+    }
+  } finally { stream.stopStream() }
 })
 
 for (const effort of [undefined, '', 'off', 'auto', 'high', 'max']) {
@@ -80,3 +97,18 @@ for (const selected of [true, false, undefined]) {
     } finally { stream.stopStream() }
   })
 }
+
+test('SSE body carries an agent-only page context', async () => {
+  let stream!: ReturnType<typeof useStream>
+  await renderToString(createSSRApp({ setup() { stream = useStream(); return () => null } }))
+  try {
+    await stream.startStream({
+      session_id: 'session', query: 'Check', method: 'POST', url: '/api/v1/agent-chat',
+      agent_enabled: true, page_context: { agent_id: 'agent-a' },
+    })
+    assert.equal(stream.error.value, null)
+    const body = JSON.parse(transport.requests.at(-1)!.options.body)
+    assert.deepEqual(body.page_context, { agent_id: 'agent-a' })
+    assert.equal(body.assistant_scope, undefined)
+  } finally { stream.stopStream() }
+})

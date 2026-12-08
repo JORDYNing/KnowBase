@@ -1,4 +1,5 @@
 import { get, post, put } from '../../utils/request';
+import { getApiBaseUrl } from '../../utils/api-base';
 import i18n from '@/i18n'
 import type { ModelCapabilities, ModelSpecOverride, ReasoningEffortLevel } from '../model'
 
@@ -158,6 +159,7 @@ export interface KBModelConfigRequest {
         customInstructions?: string
     }
     questionGeneration?: {
+        modelId?: string
         enabled: boolean
         questionCount: number
         customInstructions?: string
@@ -316,6 +318,7 @@ interface BaseModelTestPayload {
 // 检查远程API模型
 export function checkRemoteModel(modelConfig: {
     modelName: string;
+    modelType?: 'KnowledgeQA' | 'VLLM';
     baseUrl: string;
     apiKey?: string;
     provider?: string;
@@ -326,8 +329,10 @@ export function checkRemoteModel(modelConfig: {
     available: boolean;
     message?: string;
 }> {
+    // Let the 60s vision probe return its result without changing the chat timeout.
+    const requestConfig = modelConfig.modelType === 'VLLM' ? { timeout: 65000 } : undefined;
     return new Promise((resolve, reject) => {
-        post('/api/v1/initialization/remote/check', modelConfig)
+        post('/api/v1/initialization/remote/check', modelConfig, requestConfig)
             .then((response: any) => {
                 resolve(response.data || {});
             })
@@ -465,7 +470,7 @@ export function testMultimodalFunction(testData: {
         formData.append('separators', JSON.stringify(testData.separators));
 
         // 获取鉴权Token
-        const token = localStorage.getItem('weknora_token');
+        const token = localStorage.getItem('gamelib_token');
         const headers: Record<string, string> = {};
         if (token) {
             headers['Authorization'] = `Bearer ${token}`;
@@ -474,13 +479,13 @@ export function testMultimodalFunction(testData: {
         // 跨空间访问请求头：直接附，避免 short-circuit "selectedTenantId
         // === defaultTenantId 时不附" 在某些边角下让 header 静默丢失。
         // 与 utils/request.ts、api/chat/streame.ts 行为一致。
-        const selectedTenantId = localStorage.getItem('weknora_selected_tenant_id');
+        const selectedTenantId = localStorage.getItem('gamelib_selected_tenant_id');
         if (selectedTenantId) {
             headers['X-Tenant-ID'] = selectedTenantId;
         }
 
         // 使用原生fetch因为需要发送FormData
-        fetch('/api/v1/initialization/multimodal/test', {
+        fetch(`${getApiBaseUrl()}/api/v1/initialization/multimodal/test`, {
             method: 'POST',
             headers,
             body: formData

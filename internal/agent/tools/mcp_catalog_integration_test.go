@@ -8,11 +8,12 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/agent/approval"
-	"github.com/Tencent/WeKnora/internal/event"
-	internalmcp "github.com/Tencent/WeKnora/internal/mcp"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/agent/approval"
+	"github.com/JORDYNing/KnowBase/internal/agent/policy"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	internalmcp "github.com/JORDYNing/KnowBase/internal/mcp"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 	sdkmcp "github.com/mark3labs/mcp-go/mcp"
 	sdkserver "github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/require"
@@ -27,7 +28,10 @@ type proxyApprovalGate struct {
 func (g *proxyApprovalGate) IsEnabled(context.Context, uint64, string, string) (bool, error) {
 	return !g.disabled, nil
 }
-func (*proxyApprovalGate) NeedsApproval(context.Context, uint64, string, string) bool { return true }
+
+func (*proxyApprovalGate) Action(context.Context, uint64, string, *types.MCPTool) policy.Action {
+	return policy.Action{Risk: policy.RiskWrite, Always: true}
+}
 
 func (g *proxyApprovalGate) RequestAndWait(
 	_ context.Context,
@@ -36,6 +40,12 @@ func (g *proxyApprovalGate) RequestAndWait(
 	g.request = request
 	return approval.Decision{Approved: !g.reject, Reason: "rejected by test user"}, nil
 }
+
+func (*proxyApprovalGate) ResumeDecision(_ context.Context, p *types.AgentPrompt, _ *event.EventBus) approval.Decision {
+	return approval.Decision{PendingID: p.ID, Approved: true}
+}
+
+func (*proxyApprovalGate) MarkExecuted(context.Context, string) {}
 
 func TestMCPProxyHTTPApprovalArgumentsAndImages(t *testing.T) {
 	utils.SetSSRFWhitelistFromRaw("127.0.0.1")

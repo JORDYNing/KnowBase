@@ -13,7 +13,7 @@
 package tools
 
 import (
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // KBCapability names the capability flags a knowledge base can expose.
@@ -58,8 +58,10 @@ type ToolRequirement struct {
 // tools shouldn't silently break).
 var ToolCapabilityRequirements = map[string]ToolRequirement{
 	// ---- base / reasoning (no KB dependency, no file consumption) ----
-	"thinking":   {},
-	"todo_write": {},
+	"thinking":       {},
+	"todo_write":     {},
+	"steamdb_search": {},
+	"ask_user":       {},
 
 	// ---- RAG / chunk retrieval (need at least one chunk-indexed KB) ----
 	"search_knowledge":      {AnyOf: []KBCapability{CapVector, CapKeyword}, ConsumesFiles: true},

@@ -9,14 +9,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 )
 
 // serveFrontendStatic registers a middleware that serves the frontend SPA
 // from the ./web directory if it exists. Must be called BEFORE auth middleware
 // so static files are served without authentication.
 func serveFrontendStatic(r *gin.Engine) {
-	webDir := os.Getenv("WEKNORA_WEB_DIR")
+	webDir := os.Getenv("GAMELIB_WEB_DIR")
 	if webDir == "" {
 		webDir = "./web"
 	}
@@ -36,9 +36,14 @@ func serveFrontendStatic(r *gin.Engine) {
 			c.Next()
 			return
 		}
+		// Gin resolves registered routes before middleware; preserve their auth and handlers.
+		if c.FullPath() != "" {
+			c.Next()
+			return
+		}
 		path := c.Request.URL.Path
 		if strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/health") || strings.HasPrefix(path, "/swagger/") ||
-			strings.HasPrefix(path, "/r/") || path == "/files" {
+			strings.HasPrefix(path, "/mcp/") || strings.HasPrefix(path, "/r/") || path == "/files" {
 			c.Next()
 			return
 		}

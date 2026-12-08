@@ -14,9 +14,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 )
 
 // stubTenantService is a minimal stub of interfaces.TenantService that only
@@ -51,6 +51,9 @@ func (s *stubTenantService) ListTenants(context.Context) ([]*types.Tenant, error
 func (s *stubTenantService) UpdateTenant(context.Context, *types.Tenant) (*types.Tenant, error) {
 	panic("unexpected")
 }
+func (s *stubTenantService) SetChatHistoryConfig(context.Context, uint64, *types.ChatHistoryConfig) error {
+	panic("unexpected")
+}
 func (s *stubTenantService) DeleteTenant(context.Context, uint64) error { panic("unexpected") }
 func (s *stubTenantService) ListAllTenants(context.Context) ([]*types.Tenant, error) {
 	panic("unexpected")
@@ -68,10 +71,6 @@ func (s *stubTenantService) GetTenantByIDForUser(context.Context, uint64, string
 	panic("unexpected")
 }
 
-func (s *stubTenantService) GetWeKnoraCloudCredentials(context.Context) *types.WeKnoraCloudCredentials {
-	panic("unexpected")
-}
-
 // setupPresignedTestServer wires presignedFileHandler with a real local file
 // service rooted at a temp dir, returning the engine, baseDir, and the
 // presigned URL generator helper.
@@ -79,7 +78,7 @@ func setupPresignedTestServer(t *testing.T) (engine *gin.Engine, baseDir string,
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
-	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
+	t.Setenv("SYSTEM_AES_KEY", "gamelib-test-aes-key-32bytes!!!")
 
 	baseDir = t.TempDir()
 
@@ -105,7 +104,7 @@ func setupPresignedTestServer(t *testing.T) (engine *gin.Engine, baseDir string,
 	engine.HEAD("/api/v1/files/presigned", handler)
 
 	signURL = func(filePath string, tenantID uint64, ttl time.Duration) string {
-		signed, err := secutils.SignFileURL("https://weknora.example.com", filePath, tenantID, ttl)
+		signed, err := secutils.SignFileURL("https://gamelib.example.com", filePath, tenantID, ttl)
 		if err != nil {
 			t.Fatalf("SignFileURL: %v", err)
 		}
@@ -237,4 +236,8 @@ func TestPresignedFile_MissingFile_404(t *testing.T) {
 	if got, want := w.Code, http.StatusNotFound; got != want {
 		t.Fatalf("status = %d, want %d", got, want)
 	}
+}
+
+func (s *stubTenantService) UpdateTenantProfile(context.Context, uint64, *string, *string) (*types.Tenant, error) {
+	panic("unexpected UpdateTenantProfile call")
 }

@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/common"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/common"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -98,6 +98,14 @@ func (r *RedisStreamManager) AppendEvent(
 	}
 	r.touchLiveRun(ctx, sessionID)
 
+	return nil
+}
+
+// ResetEvents deletes the message's event list.
+func (r *RedisStreamManager) ResetEvents(ctx context.Context, sessionID, messageID string) error {
+	if err := r.client.Del(ctx, r.buildKey(sessionID, messageID)).Err(); err != nil {
+		return fmt.Errorf("failed to reset stream events: %w", err)
+	}
 	return nil
 }
 

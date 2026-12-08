@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/mcp"
+	"github.com/JORDYNing/KnowBase/internal/mcp"
 	"github.com/stretchr/testify/assert"
 )
 

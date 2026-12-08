@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/agent"
-	"github.com/Tencent/WeKnora/internal/agent/tools"
-	"github.com/Tencent/WeKnora/internal/browserskill"
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/agent"
+	"github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/browserskill"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,6 +17,15 @@ type browserSourceKBService struct{ fakeAgentKnowledgeBaseService }
 
 func (s *browserSourceKBService) GetKnowledgeBaseByIDOnly(context.Context, string) (*types.KnowledgeBase, error) {
 	return s.kb, nil
+}
+
+func (s *browserSourceKBService) GetKnowledgeBasesByIDsOnly(
+	context.Context, []string,
+) ([]*types.KnowledgeBase, error) {
+	if s.kb == nil {
+		return nil, nil
+	}
+	return []*types.KnowledgeBase{s.kb}, nil
 }
 
 func TestBrowserSourceKeepsOtherConfiguredTools(t *testing.T) {
@@ -80,7 +89,7 @@ func TestBrowserSourceUnavailableDoesNotCreateFallbackEngine(t *testing.T) {
 }
 
 func TestBrowserSourceConfigPreservesOtherSelectionsAndResetsNextTurn(t *testing.T) {
-	svc := &sessionService{cfg: &config.Config{}, webSearchProviderRepo: &sharedAgentWebSearchRepo{}}
+	svc := &sessionService{cfg: &config.Config{}, webSearchProviderRepo: &agentWebSearchRepo{}}
 	req := &types.QARequest{
 		LocalBrowserEnabled: true, WebSearchEnabled: true,
 		Session: &types.Session{ID: "session", TenantID: 1},
@@ -113,7 +122,7 @@ func TestAgentPromptReferencesReachBothRuntimePaths(t *testing.T) {
 		AgentSystemPrompt: []config.PromptTemplate{{ID: "agent", Content: "Latest agent template"}},
 		SystemPrompt:      []config.PromptTemplate{{ID: "normal", Content: "Latest normal template"}},
 		ContextTemplate:   []config.PromptTemplate{{ID: "context", Content: "Latest {{contexts}}"}},
-	}}, webSearchProviderRepo: &sharedAgentWebSearchRepo{}}
+	}}, webSearchProviderRepo: &agentWebSearchRepo{}}
 	a := &types.CustomAgent{TenantID: 1, Config: types.CustomAgentConfig{
 		AgentMode: types.AgentModeSmartReasoning, SystemPromptID: "agent", ContextTemplateID: "context",
 	}}

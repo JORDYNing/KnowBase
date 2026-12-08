@@ -16,9 +16,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/models/chat"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // contextBreakdown attributes context tokens to the kind of content holding
@@ -58,8 +58,7 @@ func (e *AgentEngine) breakdownContext(messages []chat.Message, tools []chat.Too
 
 		// Reasoning is the text plus the opaque artifacts replayed with it, so
 		// the line stays comparable to the message total the estimator reports.
-		if reasoning := est.EstimateString(msg.ReasoningContent) +
-			est.EstimateReasoningArtifacts(msg); reasoning > 0 {
+		if reasoning := est.EstimateReasoning(msg); reasoning > 0 {
 			b.Reasoning += reasoning
 		}
 		for _, tc := range msg.ToolCalls {

@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/agent/tools"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,7 +41,7 @@ func TestInstallerAgentGetsTheRootShellWithTheSkillsRoot(t *testing.T) {
 	config.EnableSkillInstallMode(types.BuiltinSkillInstallerID, sandbox.SkillsImageRoot+"/pptx")
 	registry := tools.NewToolRegistry()
 
-	(&agentService{}).registerSandboxShellTool(context.Background(), registry, mgr, config)
+	(&agentService{}).registerSandboxShellTool(context.Background(), registry, mgr, config, tools.HostApprovals{})
 
 	result, err := registry.ExecuteTool(installShellToolContext(), tools.ToolShellExec,
 		json.RawMessage(`{"command":"pip install -r requirements.txt","work_dir":"`+
@@ -68,7 +68,9 @@ func TestOrdinaryAgentUsesSessionShellForSandboxPaths(t *testing.T) {
 				installShell: installer,
 			}
 			registry := tools.NewToolRegistry()
-			(&agentService{}).registerSandboxShellTool(context.Background(), registry, mgr, &types.AgentConfig{})
+			(&agentService{}).registerSandboxShellTool(
+				context.Background(), registry, mgr, &types.AgentConfig{}, tools.HostApprovals{},
+			)
 
 			args, err := json.Marshal(tools.ShellExecInput{Command: "ls", WorkDir: workDir})
 			require.NoError(t, err)

@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/agent/tools"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,7 +34,7 @@ func registerToolsFor(
 	t.Helper()
 	registry := tools.NewToolRegistry()
 	svc := &agentService{memoryService: memory}
-	require.NoError(t, svc.registerTools(t.Context(), registry, config, nil, nil, "session-1"))
+	require.NoError(t, svc.registerTools(t.Context(), registry, config, nil, nil, "session-1", nil))
 	return registry
 }
 
@@ -91,7 +91,7 @@ func TestMemorySearchIsSkippedWhenThereIsNoMemoryService(t *testing.T) {
 	svc := &agentService{}
 	require.NoError(t, svc.registerTools(t.Context(), registry,
 		&types.AgentConfig{AllowedTools: []string{tools.ToolThinking, tools.ToolSearchMemory}},
-		nil, nil, "session-1"))
+		nil, nil, "session-1", nil))
 
 	require.False(t, hasTool(registry, tools.ToolSearchMemory))
 }

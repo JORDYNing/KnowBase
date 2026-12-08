@@ -14,7 +14,7 @@
 //	Get/List → GET  /containers/json?filters=label=…
 //	Delete   → DELETE /containers/{id}?force=1
 //	Exec     → POST /containers/{id}/exec → /exec/{id}/start (hijack)
-//	Snapshot → POST /commit (skill images under weknora-skill/, fork images under weknora-fork/)
+//	Snapshot → POST /commit (skill images under gamelib-skill/, fork images under gamelib-fork/)
 //
 // Every file operation uses exec with an explicit account (root by default),
 // timeout and activity tracking. Archive endpoints bypass those exec settings.
@@ -23,13 +23,14 @@
 // See WriteFile for the limits of the file API's path guards.
 //
 // ListDir and Stat use `find -printf`, which needs GNU findutils in the image;
-// the standard WeKnora sandbox image provides it.
+// the standard Gamelib sandbox image provides it.
 //
 // Two Docker facts shape the rest of this file:
 //
 //   - Cancelling an exec client-side does NOT stop the process inside the
-//     container. Every exec is therefore wrapped in the container's own
-//     timeout(1), which is the only thing that actually kills a runaway script.
+//     container. Each exec has a unique inherited marker for targeted
+//     cancellation, plus an in-container timeout as a transport-independent
+//     upper bound.
 //   - The daemon has no idle timeout. Each exec refreshes an activity marker
 //     file (for free, inside the same wrapper) that dockerIdleSweeper reads to
 //     decide what to reclaim.
@@ -47,7 +48,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
+	"github.com/JORDYNing/KnowBase/internal/logger"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
@@ -56,7 +59,7 @@ import (
 // dockerActivityMarker is touched by every exec and read by the idle sweeper.
 // It lives outside /workspace so a script cannot mistake it for its own data,
 // and outside /tmp so a tmpfs mount cannot hide it.
-const dockerActivityMarker = "/var/lib/weknora-sandbox-activity"
+const dockerActivityMarker = "/var/lib/gamelib-sandbox-activity"
 
 // dockerSandboxEntrypoint keeps the container alive without running anything —
 // the container is a place to exec into, not a service — and prepares the
@@ -213,7 +216,7 @@ func (c *DockerRemoteClient) Provider() RemoteProvider { return SandboxTypeDocke
 // Capabilities reports what this backend can do.
 //
 // SupportsTimeoutRefresh is false because the daemon has no timeout to
-// refresh: idle reclamation is WeKnora's own sweep, not a provider feature.
+// refresh: idle reclamation is Gamelib's own sweep, not a provider feature.
 // SupportsVolumes is false until the volume-mount surface is mapped onto
 // Docker named volumes; advertising it early would let a workspace configure
 // a mount that silently never appears. SupportsDesktop stays false: the
@@ -653,10 +656,10 @@ func (c *DockerRemoteClient) removeQuietly(ctx context.Context, id string) {
 
 // Exec runs one command inside the sandbox.
 //
-// The command is wrapped so that the container, not the client, enforces the
-// timeout: cancelling the HTTP request leaves the process running (verified in
-// docs/poc/docker-sandbox), which would let a runaway script keep burning the
-// host's CPU long after WeKnora reported a timeout to the user.
+// The container enforces the execution timeout. Cancellation additionally
+// runs a separately bounded cleanup exec that terminates only this execution's
+// tagged processes and process groups; closing a Docker stream alone cannot
+// stop them.
 func (c *DockerRemoteClient) Exec(
 	ctx context.Context,
 	handle RemoteSandboxHandle,
@@ -672,6 +675,8 @@ func (c *DockerRemoteClient) Exec(
 	if strings.TrimSpace(req.Command) == "" {
 		return nil, dockerInvalidRequest("Exec", "command is required")
 	}
+	releaseActivity := holdDockerExecActivity(c.settings.Endpoint.key(), id)
+	defer releaseActivity()
 
 	timeout := req.Timeout
 	if timeout <= 0 {
@@ -683,11 +688,17 @@ func (c *DockerRemoteClient) Exec(
 	execCtx, cancel := context.WithTimeout(ctx, timeout+dockerExecGrace)
 	defer cancel()
 
+	executionID := dockerTerminalToken()
+	envs := make(map[string]string, len(req.Env)+1)
+	for key, value := range req.Env {
+		envs[key] = value
+	}
+	envs[dockerExecIDEnv] = executionID
 	execOpts := client.ExecCreateOptions{
 		Cmd:          dockerExecCommand(req, timeout),
 		User:         dockerExecUser(req.User),
 		WorkingDir:   req.WorkDir,
-		Env:          dockerEnvSlice(req.Env),
+		Env:          dockerEnvSlice(envs),
 		AttachStdin:  req.Stdin != "",
 		AttachStdout: true,
 		AttachStderr: true,
@@ -704,6 +715,13 @@ func (c *DockerRemoteClient) Exec(
 	}
 
 	start := time.Now()
+	// Run before deferred cancel so successful executions need no cleanup.
+	// Attach can start the process even when its response races cancellation.
+	defer func() {
+		if execCtx.Err() != nil {
+			c.terminateExec(execCtx, id, executionID, execOpts.User)
+		}
+	}()
 	stdout, stderr, err := c.streamExec(execCtx, created.ID, req.Stdin, req.OnOutput)
 	if err != nil {
 		return nil, err
@@ -725,11 +743,92 @@ func (c *DockerRemoteClient) Exec(
 	return result, nil
 }
 
+// dockerKeepAliveTimeout bounds the no-op exec KeepAlive runs.
+const dockerKeepAliveTimeout = 10 * time.Second
+
+// KeepAlive runs a no-op exec. dockerExecCommand touches the activity marker on
+// every exec, and the marker's mtime is all the idle sweeper reads, so ttl is
+// not needed here.
+func (c *DockerRemoteClient) KeepAlive(ctx context.Context, handle RemoteSandboxHandle, _ time.Duration) error {
+	_, err := c.Exec(ctx, handle, RemoteExecRequest{
+		Command: "true", Timeout: dockerKeepAliveTimeout, User: DefaultSandboxExecUser,
+	})
+	return err
+}
+
 // dockerExecGrace is the slack between the in-container timeout and the
 // client-side deadline. It covers the round-trip and the wrapper's own
 // teardown so a script killed at the deadline is still reported as Killed
 // instead of surfacing as a transport timeout.
 const dockerExecGrace = 10 * time.Second
+
+const dockerExecIDEnv = "GAMELIB_EXEC_ID"
+
+// terminateExec cannot reuse the cancelled execution context. Its bounded
+// detached context lets both user cancellation and deadline expiry terminate
+// the process inside the container without affecting another concurrent exec.
+func (c *DockerRemoteClient) terminateExec(ctx context.Context, containerID, executionID, user string) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	created, err := c.api.ExecCreate(cleanupCtx, containerID, client.ExecCreateOptions{
+		Cmd: dockerExecKillCommand(executionID), User: user,
+	})
+	if err == nil {
+		_, err = c.api.ExecStart(cleanupCtx, created.ID, client.ExecStartOptions{Detach: true})
+	}
+	if err == nil {
+		for {
+			var inspected client.ExecInspectResult
+			inspected, err = c.api.ExecInspect(cleanupCtx, created.ID, client.ExecInspectOptions{})
+			if err != nil || !inspected.Running {
+				break
+			}
+			select {
+			case <-cleanupCtx.Done():
+				err = cleanupCtx.Err()
+			case <-time.After(50 * time.Millisecond):
+				continue
+			}
+			break
+		}
+	}
+	if err != nil {
+		logger.Warnf(cleanupCtx, "[sandbox] cancelled Docker exec cleanup failed container=%s: %v", containerID, err)
+	}
+}
+
+func dockerExecKillCommand(executionID string) []string {
+	// A whole environment entry identifies an execution. timeout creates its
+	// own process group; only signal that group if its leader is still tagged.
+	// This also catches children that cleared their inherited environment.
+	script := `marker="` + dockerExecIDEnv + `=$1"
+tagged() {
+local e
+e=$(tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null) || return 1
+case "
+$e
+" in *"
+$marker
+"*) return 0 ;; *) return 1 ;; esac
+}
+for attempt in 1 2 3; do
+for d in /proc/[0-9]*; do
+p=${d#/proc/}
+tagged "$p" || continue
+s=$(cat "$d/stat" 2>/dev/null) || continue
+set -- ${s##*) }
+g=$3
+if [ "$g" -gt 1 ] 2>/dev/null && tagged "$g"; then
+kill -KILL -- "-$g" 2>/dev/null || true
+fi
+kill -KILL -- "$p" 2>/dev/null || true
+done
+sleep 0.05
+done
+touch ` + dockerActivityMarker + ` 2>/dev/null || true
+exit 0`
+	return []string{"/bin/bash", "--noprofile", "--norc", "-c", script, "gamelib-exec-cancel", executionID}
+}
 
 // streamExec starts the exec, writes stdin, and demultiplexes the output.
 func (c *DockerRemoteClient) streamExec(
@@ -811,17 +910,18 @@ func dockerExecCommand(req RemoteExecRequest, timeout time.Duration) []string {
 		seconds = "1"
 	}
 	touch := "touch " + dockerActivityMarker + " 2>/dev/null || true; "
+	finish := `; status=$?; ` + touch + `exit "$status"`
 	if req.Shell {
 		return []string{
 			"/bin/sh", "-c",
-			touch + `exec timeout -s KILL ` + seconds + ` /bin/bash --noprofile --norc -c "$1"`,
-			"weknora-exec", req.Command,
+			touch + `timeout -s KILL ` + seconds + ` /bin/bash --noprofile --norc -c "$1"` + finish,
+			"gamelib-exec", req.Command,
 		}
 	}
 	argv := []string{
 		"/bin/sh", "-c",
-		touch + `exec timeout -s KILL ` + seconds + ` "$@"`,
-		"weknora-exec", req.Command,
+		touch + `timeout -s KILL ` + seconds + ` "$@"` + finish,
+		"gamelib-exec", req.Command,
 	}
 	return append(argv, req.Args...)
 }
@@ -845,9 +945,13 @@ func dockerExecUser(user string) string {
 	return DefaultSandboxExecUser
 }
 
-// dockerExecWasKilled reports whether an exit code means the wrapper killed
-// the process. 137 is SIGKILL (timeout -s KILL), 124 is timeout(1) reporting
-// that it had to intervene.
+// dockerExecWasKilled reports whether an exit code means the process died to
+// a KILL-class signal: 137 is SIGKILL (which the in-container `timeout -s
+// KILL` wrapper sends, but so does an OOM kill), 124 is timeout(1) reporting
+// that it had to intervene. It is a fact about the process, not a verdict on
+// the cause — and it says nothing about the container: a re-inspect that
+// confirms the container is gone classifies ahead of it in
+// dockerFileOpFailure.
 func dockerExecWasKilled(exitCode int) bool {
 	return exitCode == 137 || exitCode == 124
 }
@@ -887,7 +991,7 @@ func (c *DockerRemoteClient) WriteFile(
 	// metacharacters cannot change what the redirect targets.
 	result, err := c.Exec(ctx, &dockerSandboxHandle{id: id}, RemoteExecRequest{
 		Command: "sh",
-		Args:    []string{"-c", `cat > "$1"`, "weknora-write", clean},
+		Args:    []string{"-c", `cat > "$1"`, "gamelib-write", clean},
 		Stdin:   string(content),
 		User:    remoteFileUser(ctx),
 		Timeout: dockerFilesystemOpTimeout,
@@ -896,7 +1000,7 @@ func (c *DockerRemoteClient) WriteFile(
 		return dockerError("WriteFile", err)
 	}
 	if result.ExitCode != 0 {
-		return c.dockerFileOpFailed(ctx, id, "WriteFile", clean, result.Stderr, result.ExitCode)
+		return c.dockerFileOpFailure(ctx, id, "WriteFile", clean, result, RemoteErrorKindInvalidRequest)
 	}
 	return nil
 }
@@ -931,7 +1035,7 @@ func (c *DockerRemoteClient) ReadFile(
 		return nil, dockerError("ReadFile", err)
 	}
 	if result.ExitCode != 0 {
-		return nil, c.dockerFileOpFailed(ctx, id, "ReadFile", clean, result.Stderr, result.ExitCode)
+		return nil, c.dockerFileOpFailure(ctx, id, "ReadFile", clean, result, RemoteErrorKindInvalidRequest)
 	}
 	return []byte(result.Stdout), nil
 }
@@ -975,7 +1079,7 @@ func (c *DockerRemoteClient) Stat(
 		return nil, dockerError("Stat", err)
 	}
 	if result.ExitCode != 0 {
-		return nil, c.dockerFileOpFailed(ctx, id, "Stat", clean, result.Stderr, result.ExitCode)
+		return nil, c.dockerFileOpFailure(ctx, id, "Stat", clean, result, RemoteErrorKindInvalidRequest)
 	}
 	entries := parseDockerFindOutput(result.Stdout)
 	if len(entries) == 0 {
@@ -994,23 +1098,26 @@ func (c *DockerRemoteClient) Stat(
 	}, nil
 }
 
-// dockerFileOpError classifies a failed filesystem helper. A missing path is
-// NotFound so callers can treat it as "nothing there"; everything else,
-// permission denials included, is an invalid request carrying the tool's own
-// complaint rather than a synthesised one.
-// dockerFileOpFailed classifies a filesystem op's non-zero exec exit. The
-// message carries the exit code — with an empty stderr it used to be the
-// only missing clue (issue #3942). When the exec raced the idle sweeper's
-// delete (ensureRunning's inspect passes, the sweep removes the container,
-// the exec dies mid-flight), the failure surfaces as exit != 0 with an
-// empty stderr; the re-inspect reclassifies it as NotFound so
-// CanReplaceRemoteBinding lets the rebinding self-heal take over — making
-// the sweeper's "deleting needs no coordination with the binding store"
-// premise hold for this window too (issue #3942, mechanism A).
-func (c *DockerRemoteClient) dockerFileOpFailed(
-	ctx context.Context, id, op, clean, stderr string, exitCode int,
+// dockerFileOpFailure classifies a filesystem op whose exec ran but exited
+// non-zero. The full result goes in so every filesystem op shares one fixed
+// classification order:
+//
+//  1. the tool's own missing-path complaint → NotFound;
+//  2. a re-inspect confirming the container is gone → NotFound, so the
+//     rebinding self-heal CanReplaceRemoteBinding unlocks — the exec raced
+//     the idle sweeper's delete (issue #3942, mechanism A);
+//  3. a killed exit (137 = SIGKILL, 124 = timeout(1) reporting) → Timeout
+//     (retryable, binding preserved): a killed op means the sandbox
+//     filesystem stalled, not that the caller asked for something invalid
+//     (issue #3910);
+//  4. anything else → fallbackKind, carrying the exit code and the tool's
+//     own complaint. ListDir passes Internal to keep its historical
+//     classification; the other ops pass InvalidRequest.
+func (c *DockerRemoteClient) dockerFileOpFailure(
+	ctx context.Context, id, op, clean string,
+	result *RemoteExecResult, fallbackKind RemoteErrorKind,
 ) error {
-	if strings.Contains(stderr, "No such file or directory") {
+	if strings.Contains(result.Stderr, "No such file or directory") {
 		return &RemoteError{
 			Kind:     RemoteErrorKindNotFound,
 			Provider: SandboxTypeDocker,
@@ -1018,30 +1125,102 @@ func (c *DockerRemoteClient) dockerFileOpFailed(
 			Message:  clean + " does not exist",
 		}
 	}
-	if c.containerVanished(ctx, id, op) {
+	if c.containerVanished(ctx, id, op) || execRuntimeGone(result) {
 		return &RemoteError{
 			Kind:     RemoteErrorKindNotFound,
 			Provider: SandboxTypeDocker,
 			Op:       op,
 			Message: fmt.Sprintf("%s %s: exit=%d: container vanished mid-op (likely idle sweep)",
-				op, clean, exitCode),
+				op, clean, result.ExitCode),
 		}
 	}
+	if result.Killed {
+		return dockerKilledOpFailure(op, clean, result)
+	}
+	detail := fmt.Sprintf("%s %s", op, clean)
+	if line := firstNonEmptyLine(result.Stderr); line != "" {
+		detail += fmt.Sprintf(": exit=%d: %s", result.ExitCode, line)
+	} else if line := firstNonEmptyLine(result.Stdout); line != "" {
+		detail += fmt.Sprintf(": exit=%d, stdout: %s", result.ExitCode, line)
+	} else {
+		// A tool that died without writing to stderr used to leave a
+		// dangling colon; say so and keep the exit code attributable.
+		detail += fmt.Sprintf(" (exit=%d, no stderr)", result.ExitCode)
+	}
 	return &RemoteError{
-		Kind:     RemoteErrorKindInvalidRequest,
+		Kind:     fallbackKind,
 		Provider: SandboxTypeDocker,
 		Op:       op,
-		Message:  fmt.Sprintf("%s %s: exit=%d: %s", op, clean, exitCode, firstNonEmptyLine(stderr)),
+		Message:  detail,
 	}
 }
 
-// containerVanished reports whether the Engine confirms the container is
-// gone (404). A transport or daemon error returns false — only a confirmed
-// disappearance may reclassify, keeping unknown errors on the safe side of
-// CanReplaceRemoteBinding's allow-list.
+// dockerKilledOpFailure builds the Timeout error for a killed filesystem op.
+//
+// The exit code only says the process died to a KILL-class signal — 137 is
+// SIGKILL (which the in-container `timeout -s KILL` wrapper sends, but OOM
+// and other kills do too) and 124 is timeout(1) reporting that it
+// intervened — so the message reports the facts (exit code, elapsed, output)
+// and names the configured budget without asserting it as the cause: an
+// elapsed close to the budget is a clue, not a verdict.
+func dockerKilledOpFailure(op, clean string, result *RemoteExecResult) error {
+	detail := fmt.Sprintf(
+		"%s %s: killed after %s, exit=%d (filesystem-op exec budget %s; "+
+			"a near-budget elapsed points at the timeout wrapper, but the exit code alone cannot prove the cause)",
+		op, clean, result.Duration.Round(time.Millisecond), result.ExitCode, dockerFilesystemOpTimeout,
+	)
+	if line := firstNonEmptyLine(result.Stderr); line != "" {
+		detail += ", stderr: " + line
+	} else if line := firstNonEmptyLine(result.Stdout); line != "" {
+		detail += ", stdout: " + line
+	} else {
+		detail += ", no output"
+	}
+	return &RemoteError{
+		Kind:     RemoteErrorKindTimeout,
+		Provider: SandboxTypeDocker,
+		Op:       op,
+		Message:  detail,
+	}
+}
+
+// containerVanished reports whether the Engine confirms the container can no
+// longer run this filesystem op. A 404 means the idle sweep already removed
+// it. exited, dead, and removing mean the sweep stopped it and has not
+// finished deleting it yet: exec then dies with a non-zero status while
+// inspect still succeeds, which used to stay InvalidRequest and block the
+// rebind (#4336). A transport or daemon error returns false — only a
+// confirmed disappearance may reclassify, keeping unknown errors on the safe
+// side of CanReplaceRemoteBinding's allow-list. paused and created stay
+// put so a container that can be resumed is not replaced.
 func (c *DockerRemoteClient) containerVanished(ctx context.Context, id, op string) bool {
-	_, err := c.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
-	return err != nil && IsRemoteNotFound(dockerError(op, err))
+	inspected, err := c.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if err != nil {
+		return IsRemoteNotFound(dockerError(op, err))
+	}
+	state := inspected.Container.State
+	if state == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(string(state.Status))) {
+	case "exited", "dead", "removing":
+		return true
+	default:
+		return false
+	}
+}
+
+// execRuntimeGone reports an exec that never reached the command because the
+// container runtime could not start it. Docker still inspects the container
+// as present, so the status check above does not fire, and the failure is
+// otherwise InvalidRequest (#4905).
+func execRuntimeGone(result *RemoteExecResult) bool {
+	if result == nil {
+		return false
+	}
+	text := strings.ToLower(result.Stdout + "\n" + result.Stderr)
+	return strings.Contains(text, "oci runtime exec failed") ||
+		strings.Contains(text, "no such container")
 }
 
 // MakeDir creates a directory (and its parents) inside the sandbox.
@@ -1072,7 +1251,7 @@ func (c *DockerRemoteClient) makeDir(ctx context.Context, id, dir, op string) er
 		return dockerError(op, err)
 	}
 	if result.ExitCode != 0 {
-		return c.dockerFileOpFailed(ctx, id, op, dir, result.Stderr, result.ExitCode)
+		return c.dockerFileOpFailure(ctx, id, op, dir, result, RemoteErrorKindInvalidRequest)
 	}
 	return nil
 }
@@ -1104,7 +1283,7 @@ func (c *DockerRemoteClient) Remove(
 		return dockerError("Remove", err)
 	}
 	if result.ExitCode != 0 {
-		return c.dockerFileOpFailed(ctx, id, "Remove", clean, result.Stderr, result.ExitCode)
+		return c.dockerFileOpFailure(ctx, id, "Remove", clean, result, RemoteErrorKindInvalidRequest)
 	}
 	return nil
 }
@@ -1140,29 +1319,10 @@ func (c *DockerRemoteClient) ListDir(
 		return nil, dockerError("ListDir", err)
 	}
 	if result.ExitCode != 0 {
-		if strings.Contains(result.Stderr, "No such file or directory") {
-			return nil, &RemoteError{
-				Kind:     RemoteErrorKindNotFound,
-				Provider: SandboxTypeDocker,
-				Op:       "ListDir",
-				Message:  clean + " does not exist",
-			}
-		}
-		if c.containerVanished(ctx, id, "ListDir") {
-			return nil, &RemoteError{
-				Kind:     RemoteErrorKindNotFound,
-				Provider: SandboxTypeDocker,
-				Op:       "ListDir",
-				Message: fmt.Sprintf("ListDir %s: exit=%d: container vanished mid-op (likely idle sweep)",
-					clean, result.ExitCode),
-			}
-		}
-		return nil, &RemoteError{
-			Kind:     RemoteErrorKindInternal,
-			Provider: SandboxTypeDocker,
-			Op:       "ListDir",
-			Message:  fmt.Sprintf("find %s: %s", clean, firstNonEmptyLine(result.Stderr)),
-		}
+		// The shared classifier keeps ListDir's historical Internal
+		// classification for genuine find failures; killed ops still map
+		// to Timeout like every other filesystem op.
+		return nil, c.dockerFileOpFailure(ctx, id, "ListDir", clean, result, RemoteErrorKindInternal)
 	}
 	return parseDockerFindOutput(result.Stdout), nil
 }
@@ -1321,12 +1481,18 @@ func dockerEnvSlice(env map[string]string) []string {
 }
 
 // firstNonEmptyLine trims a command's stderr down to something a user-facing
-// error can carry.
+// error can carry. The byte cap keeps one runaway line out of the error, and
+// the trailing partial rune (if the cap lands inside a multi-byte character)
+// is dropped so the surfaced message stays valid UTF-8.
 func firstNonEmptyLine(output string) string {
 	for _, line := range strings.Split(output, "\n") {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			if len(trimmed) > 200 {
-				return trimmed[:200] + "…"
+				cut := trimmed[:200]
+				for len(cut) > 0 && !utf8.ValidString(cut) {
+					cut = cut[:len(cut)-1]
+				}
+				return cut + "…"
 			}
 			return trimmed
 		}

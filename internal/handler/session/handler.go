@@ -1,18 +1,20 @@
 package session
 
 import (
+	"context"
 	stderrors "errors"
 	"net/http"
 
-	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/browserskill"
-	"github.com/Tencent/WeKnora/internal/config"
-	"github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
-	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	secutils "github.com/Tencent/WeKnora/internal/utils"
+	"github.com/JORDYNing/KnowBase/internal/agent/hitl"
+	"github.com/JORDYNing/KnowBase/internal/application/service"
+	"github.com/JORDYNing/KnowBase/internal/browserskill"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	"github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/infrastructure/docparser"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	secutils "github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 )
@@ -27,9 +29,7 @@ type Handler struct {
 	config               *config.Config                  // Application configuration
 	knowledgebaseService interfaces.KnowledgeBaseService // Service for managing knowledge bases
 	customAgentService   interfaces.CustomAgentService   // Service for managing custom agents
-	tenantService        interfaces.TenantService        // Service for loading tenant (shared agent context)
-	agentShareService    interfaces.AgentShareService    // Service for resolving shared agents (KB scope in retrieval)
-	kbShareService       interfaces.KBShareService       // Service for resolving shared KB permissions
+	tenantService        interfaces.TenantService        // Service for loading current-space settings
 	fileService          interfaces.FileService          // Service for file storage (image uploads)
 	resourceCatalog      interfaces.ResourceCatalog
 	storageResolver      interfaces.StorageBackendResolver
@@ -72,6 +72,15 @@ type Handler struct {
 	// validate CreateSession's optional project_dir. Nil means none are
 	// approved, so a non-empty project_dir is rejected.
 	approvedProjectDirs HostProjectDirsLoader
+	// promptBroker and suspendedRuns resume and supersede runs suspended on
+	// agent prompts. Nil leaves suspended prompts to the reaper.
+	promptBroker      *hitl.Broker
+	suspendedRuns     *service.SuspendedRunService
+	stopCollaboration func(context.Context, string, string) error
+	delegatedPrompt   func(context.Context, *types.AgentPrompt) bool
+	background        *service.BackgroundWork
+	// hostModes switches the Lite host approval mode. Nil outside Lite.
+	hostModes HostApprovalModes
 }
 
 // NewHandler creates a new instance of Handler with all necessary dependencies
@@ -84,8 +93,6 @@ func NewHandler(
 	knowledgebaseService interfaces.KnowledgeBaseService,
 	customAgentService interfaces.CustomAgentService,
 	tenantService interfaces.TenantService,
-	agentShareService interfaces.AgentShareService,
-	kbShareService interfaces.KBShareService,
 	fileService interfaces.FileService,
 	resourceCatalog interfaces.ResourceCatalog,
 	storageResolver interfaces.StorageBackendResolver,
@@ -108,6 +115,8 @@ func NewHandler(
 	forkService *service.SessionForkService,
 	rewindService *service.SessionRewindService,
 	approvedProjectDirs HostProjectDirsLoader,
+	backgroundWork *service.BackgroundWork,
+	hostModes HostApprovalModes,
 ) *Handler {
 	h := &Handler{
 		browserSkill:          browserSkill,
@@ -119,8 +128,6 @@ func NewHandler(
 		knowledgebaseService:  knowledgebaseService,
 		customAgentService:    customAgentService,
 		tenantService:         tenantService,
-		agentShareService:     agentShareService,
-		kbShareService:        kbShareService,
 		fileService:           fileService,
 		resourceCatalog:       resourceCatalog,
 		storageResolver:       storageResolver,
@@ -138,6 +145,8 @@ func NewHandler(
 		desktopLast:           desktopLast,
 		redis:                 rdb,
 		approvedProjectDirs:   approvedProjectDirs,
+		background:            backgroundWork,
+		hostModes:             hostModes,
 		attachmentProcessor: NewAttachmentProcessor(
 			fileService,
 			documentReader,
@@ -156,7 +165,8 @@ func NewHandler(
 
 // CreateSession godoc
 // @Summary      创建会话
-// @Description  创建新的对话会话
+// @Description  创建新的对话会话。
+// @Description  kind 为空时为普通会话，assistant 为助手会话。
 // @Tags         会话
 // @Accept       json
 // @Produce      json
@@ -173,6 +183,11 @@ func (h *Handler) CreateSession(c *gin.Context) {
 	if err := c.ShouldBindJSON(&request); err != nil {
 		logger.Error(ctx, "Failed to validate session creation parameters", err)
 		c.Error(errors.NewBadRequestError(err.Error()))
+		return
+	}
+
+	if !types.IsValidSessionKind(request.Kind) {
+		_ = c.Error(errors.NewBadRequestError("invalid session kind"))
 		return
 	}
 
@@ -202,6 +217,7 @@ func (h *Handler) CreateSession(c *gin.Context) {
 	// Create session object with base properties
 	createdSession := &types.Session{
 		TenantID:         tenantID.(uint64),
+		Kind:             request.Kind,
 		Title:            request.Title,
 		Description:      types.SanitizeClientSessionDescription(request.Description, ""),
 		HostWorkspaceDir: hostDir,
@@ -283,18 +299,26 @@ func (h *Handler) GetSession(c *gin.Context) {
 // @Tags         会话
 // @Accept       json
 // @Produce      json
-// @Param        page       query     int     false  "页码"
-// @Param        page_size  query     int     false  "每页数量"
-// @Param        keyword    query     string  false  "标题模糊搜索"
+// @Param        page       query     int     false  "页码"  minimum(1)  extensions(x-agent,x-agent-maximum=10000)
+// @Param        page_size  query     int     false  "每页数量"  minimum(1)  maximum(1000)  extensions(x-agent,x-agent-maximum=20)
+// @Param        kind       query     string  false  "会话类型：空值仅普通会话；assistant 仅当前用户的助手会话" Enums(assistant)  extensions(x-agent)
+// @Param        keyword    query     string  false  "标题模糊搜索"  extensions(x-agent)
 // @Param        source     query     string  false  "来源过滤：web / embed / api / feishu / wechat / slack / ...（api、embed、IM 渠道需 Admin+）"
 // @Param        agent_id   query     string  false  "按 Agent 过滤（仅对 IM 会话生效）"
-// @Success      200        {object}  map[string]interface{}  "会话列表"
+// @Success      200        {object}  sessionListResponse  "会话列表"
 // @Failure      400        {object}  errors.AppError         "请求参数错误"
 // @Security     Bearer
 // @Security     ApiKeyAuth
+// @x-agent      {"id":"session.list","risk":"read"}
+// @x-agent-hint "The user's own conversations, pinned ones first, then most recently active. keyword matches titles only, which are often auto-generated; to find a conversation by what was said, use message.search. Read one with message.list."
 // @Router       /sessions [get]
 func (h *Handler) GetSessionsByTenant(c *gin.Context) {
 	ctx := c.Request.Context()
+	kind := c.Query("kind")
+	if !types.IsValidSessionKind(kind) {
+		_ = c.Error(errors.NewBadRequestError("invalid session kind"))
+		return
+	}
 
 	// Parse pagination parameters from query
 	var pagination types.Pagination
@@ -306,8 +330,9 @@ func (h *Handler) GetSessionsByTenant(c *gin.Context) {
 
 	// Response items always include pin state and (when available) IM origin
 	// fields so the frontend can render pin icons / source badges without a
-	// second roundtrip. Unset filter params behave like "no filter".
+	// second roundtrip. An omitted kind selects normal conversations.
 	result, err := h.sessionService.ListSessions(ctx, &types.SessionListQuery{
+		Kind:     kind,
 		Keyword:  c.Query("keyword"),
 		Source:   c.Query("source"),
 		AgentID:  c.Query("agent_id"),
@@ -320,13 +345,23 @@ func (h *Handler) GetSessionsByTenant(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"success":   true,
-		"data":      result.Data,
-		"total":     result.Total,
-		"page":      result.Page,
-		"page_size": result.PageSize,
+	items, _ := result.Data.([]*types.SessionListItem)
+	c.JSON(http.StatusOK, sessionListResponse{
+		Success:  true,
+		Data:     items,
+		Total:    result.Total,
+		Page:     result.Page,
+		PageSize: result.PageSize,
 	})
+}
+
+// sessionListResponse is the body of GetSessionsByTenant.
+type sessionListResponse struct {
+	Success  bool                     `json:"success"`
+	Data     []*types.SessionListItem `json:"data"`
+	Total    int64                    `json:"total" extensions:"x-agent"`
+	Page     int                      `json:"page" extensions:"x-agent"`
+	PageSize int                      `json:"page_size" extensions:"x-agent"`
 }
 
 // UpdateSession godoc
@@ -632,4 +667,9 @@ func (h *Handler) setSessionPinned(c *gin.Context, pinned bool) {
 		"success":   true,
 		"is_pinned": pinned,
 	})
+}
+
+// SetCollaborationStopper persists stops independently of the live stream owner.
+func (h *Handler) SetCollaborationStopper(stop func(context.Context, string, string) error) {
+	h.stopCollaboration = stop
 }

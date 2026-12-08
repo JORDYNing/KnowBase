@@ -2,11 +2,12 @@ package memory
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -63,11 +64,11 @@ func TestARewordedMemoryIsStillFound(t *testing.T) {
 }
 
 // An interest is promoted from a subject label, so its topic and content hold
-// the same string. Joining them sent "WeKnora混合检索：WeKnora混合检索" to the
+// the same string. Joining them sent "Gamelib混合检索：Gamelib混合检索" to the
 // embedder, which is not a sentence any question resembles.
 func TestEmbeddedTextDoesNotRepeatTheSubject(t *testing.T) {
-	require.Equal(t, "WeKnora混合检索", embeddableText(&types.MemoryItem{
-		Kind: types.MemoryKindInterest, Topic: "WeKnora混合检索", Content: "WeKnora混合检索",
+	require.Equal(t, "Gamelib混合检索", embeddableText(&types.MemoryItem{
+		Kind: types.MemoryKindInterest, Topic: "Gamelib混合检索", Content: "Gamelib混合检索",
 	}, nil))
 	require.Equal(t, "数据库：生产库用 PostgreSQL 17", embeddableText(&types.MemoryItem{
 		Kind: types.MemoryKindFact, Topic: "数据库", Content: "生产库用 PostgreSQL 17",
@@ -79,10 +80,10 @@ func TestEmbeddedTextDoesNotRepeatTheSubject(t *testing.T) {
 // in the prompt because they never leave the vector.
 func TestInterestEmbedsTheOtherWordingsOfItsSubject(t *testing.T) {
 	text := embeddableText(&types.MemoryItem{
-		Kind: types.MemoryKindInterest, Topic: "WeKnora混合检索", Content: "WeKnora混合检索",
-	}, []string{"混合检索调优", "WeKnora混合检索", "", "召回率优化"})
+		Kind: types.MemoryKindInterest, Topic: "Gamelib混合检索", Content: "Gamelib混合检索",
+	}, []string{"混合检索调优", "Gamelib混合检索", "", "召回率优化"})
 
-	require.Equal(t, "WeKnora混合检索；混合检索调优；召回率优化", text,
+	require.Equal(t, "Gamelib混合检索；混合检索调优；召回率优化", text,
 		"aliases are appended once each, and the subject is not repeated")
 }
 
@@ -234,6 +235,35 @@ func TestEmbeddingRoundTripsAndScoresItself(t *testing.T) {
 	decoded := types.DecodeEmbedding(types.EncodeEmbedding(vector))
 	require.Equal(t, vector, decoded)
 	require.InDelta(t, 1.0, types.CosineSimilarity(vector, decoded), 1e-6)
+}
+
+func TestInvalidEmbeddingsAreNotPersisted(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		vector []float32
+	}{
+		{name: "nan", vector: []float32{1, float32(math.NaN()), 0}},
+		{name: "positive infinity", vector: []float32{1, float32(math.Inf(1)), 0}},
+		{name: "negative infinity", vector: []float32{1, float32(math.Inf(-1)), 0}},
+		{name: "zero norm", vector: []float32{0, 0, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, tenantRepo, models := newVectorHarness(t)
+			ctx := enabledCtx(t, tenantRepo, 1, "alice")
+			scope := scopeFor(t, ctx)
+			models.embedder.vectors["invalid-vector"] = tc.vector
+
+			item, err := svc.Remember(ctx, types.MemoryItem{
+				Kind: types.MemoryKindFact, Topic: "向量", Content: "invalid-vector",
+			})
+			require.NoError(t, err)
+
+			vectors, err := svc.repo.ItemEmbeddings(ctx, scope, []string{item.ID}, "embed-1")
+			require.NoError(t, err)
+			require.Empty(t, vectors,
+				"a vector that cosine distance cannot compare must not enter persistent recall state")
+		})
+	}
 }
 
 // Vectors from different models are not comparable. Scoring them anyway would

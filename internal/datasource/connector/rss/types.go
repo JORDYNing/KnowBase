@@ -1,6 +1,6 @@
-// Package rss implements the RSS/Atom data source connector for WeKnora.
+// Package rss implements the RSS/Atom data source connector for Gamelib.
 //
-// It syncs articles from one or more RSS/Atom/JSON feeds into a WeKnora
+// It syncs articles from one or more RSS/Atom/JSON feeds into a Gamelib
 // knowledge base. Each configured feed URL is treated as a selectable
 // resource; each feed item becomes a knowledge entry whose body is the
 // article's full text rendered as Markdown.
@@ -18,7 +18,7 @@
 //     Deletions are NOT synced — feeds routinely drop old items.
 //
 // All outbound requests go through the SSRF-safe HTTP client so a malicious
-// feed cannot redirect WeKnora to internal services.
+// feed cannot redirect Gamelib to internal services.
 package rss
 
 import (
@@ -27,11 +27,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"strings"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/datasource"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/datasource"
+	"github.com/JORDYNing/KnowBase/internal/types"
 	"github.com/mmcdole/gofeed"
 )
 
@@ -113,7 +114,8 @@ func (c *Config) feedURLList() []string {
 }
 
 // parseHeaders turns the newline-separated "Name: Value" AuthHeaders blob into
-// a map. Lines without a colon, or with an empty name, are skipped.
+// a map. Header names are case-insensitive, and the last value wins.
+// Lines without a colon, or with an empty name, are skipped.
 func (c *Config) parseHeaders() map[string]string {
 	if c == nil || strings.TrimSpace(c.AuthHeaders) == "" {
 		return nil
@@ -133,7 +135,7 @@ func (c *Config) parseHeaders() map[string]string {
 		if name == "" {
 			continue
 		}
-		headers[name] = value
+		headers[http.CanonicalHeaderKey(name)] = value
 	}
 	if len(headers) == 0 {
 		return nil

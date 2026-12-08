@@ -12,8 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/internal/localsandbox"
-	"github.com/Tencent/WeKnora/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
 )
 
 func TestAdapterSatisfiesCapabilityInterfaces(t *testing.T) {
@@ -100,9 +100,9 @@ func TestLayoutForHintIsTheWorkspaceRoot(t *testing.T) {
 func TestLayoutForSessionWorkspaceHasNoInputOrOutput(t *testing.T) {
 	l := LayoutFor(localsandbox.Workspace{
 		Kind: localsandbox.WorkspaceSession,
-		Root: "/Users/dev/Documents/WeKnora/s1",
+		Root: "/Users/dev/Documents/Gamelib/s1",
 	})
-	require.Equal(t, []string{"/Users/dev/Documents/WeKnora/s1"}, l.WriteRoots)
+	require.Equal(t, []string{"/Users/dev/Documents/Gamelib/s1"}, l.WriteRoots)
 	require.Empty(t, l.InputDir)
 	require.Empty(t, l.OutputDir)
 }
@@ -211,7 +211,7 @@ func TestAdapterExecShellCommandAnnotatesDenial(t *testing.T) {
 	res, err := a.ExecShellCommand(context.Background(), "s1", "touch /etc/x", "", 0, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, res.ExitCode)
-	require.Contains(t, res.Stderr, "[sandbox] denied by workspace policy")
+	require.Contains(t, res.Stderr, "[sandbox] blocked")
 }
 
 func TestAdapterListSessionFilesStopsWalkingAtCap(t *testing.T) {
@@ -240,10 +240,10 @@ func testService(t *testing.T, backend localsandbox.Backend) *localsandbox.Servi
 	t.Helper()
 	base := t.TempDir()
 	home := filepath.Join(base, "home")
-	appData := filepath.Join(home, "App Support", "WeKnora Lite")
+	appData := filepath.Join(home, "App Support", "Gamelib Lite")
 	require.NoError(t, os.MkdirAll(home, 0o755))
 	resolver := localsandbox.NewWorkspaceResolver(localsandbox.DirLayout{
-		SessionRoot: filepath.Join(home, "Documents", "WeKnora"),
+		SessionRoot: filepath.Join(home, "Documents", "Gamelib"),
 	}, stubProjects{})
 	return localsandbox.NewService(backend, resolver, localsandbox.NewPolicyBuilder(home, appData), nil)
 }

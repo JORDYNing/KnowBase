@@ -10,7 +10,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"net/textproto"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,17 +20,18 @@ import (
 	"time"
 	"unicode/utf8"
 
-	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
-	"github.com/Tencent/WeKnora/internal/config"
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-	"github.com/Tencent/WeKnora/internal/event"
-	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
-	"github.com/Tencent/WeKnora/internal/logger"
-	mcppkg "github.com/Tencent/WeKnora/internal/mcp"
-	"github.com/Tencent/WeKnora/internal/ratelimit"
-	"github.com/Tencent/WeKnora/internal/storageurl"
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	agenttools "github.com/JORDYNing/KnowBase/internal/agent/tools"
+	"github.com/JORDYNing/KnowBase/internal/config"
+	apperrors "github.com/JORDYNing/KnowBase/internal/errors"
+	"github.com/JORDYNing/KnowBase/internal/event"
+	"github.com/JORDYNing/KnowBase/internal/infrastructure/docparser"
+	"github.com/JORDYNing/KnowBase/internal/logger"
+	mcppkg "github.com/JORDYNing/KnowBase/internal/mcp"
+	"github.com/JORDYNing/KnowBase/internal/ratelimit"
+	"github.com/JORDYNing/KnowBase/internal/storageurl"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/utils"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
@@ -41,6 +41,11 @@ const (
 	imNoAnswerFallback  = "抱歉，我暂时无法回答这个问题。"
 	imErrorFallback     = "抱歉，处理您的问题时出现了异常，请稍后再试。"
 	imCancelledFallback = "抱歉，回答已被取消。"
+	imTimeoutFallback   = "请求处理超时，请稍后重试。"
+
+	// imFullOutputTimeout bounds accumulated model stalls and retries while the
+	// user only sees a placeholder, without limiting other output modes.
+	imFullOutputTimeout = 5 * time.Minute
 
 	// dedupTTL is how long processed message IDs are retained.
 	dedupTTL = 5 * time.Minute
@@ -99,7 +104,7 @@ func stripImageXMLTags(s string) string {
 }
 
 // rewriteStorageURLs replaces all storage references in content with HTTP URLs
-// so IM clients — which cannot attach WeKnora credentials to an image fetch —
+// so IM clients — which cannot attach Gamelib credentials to an image fetch —
 // can render them. See internal/storageurl for the shared implementation.
 func rewriteStorageURLs(ctx context.Context, content string, resolver *storageurl.FileServiceResolver) string {
 	if resolver == nil {
@@ -141,8 +146,8 @@ func holdbackCutoff(chunk string) int {
 }
 
 // formatIMOutboundAnswer strips thinking/tool blocks and applies IM content cleanup.
-func formatIMOutboundAnswer(ctx context.Context, raw string, tenant *types.Tenant, defaultFileSvc interfaces.FileService, storageResolvers ...interfaces.StorageBackendResolver) string {
-	return cleanIMContent(ctx, FormatIMDisplayContent(raw, StreamDisplayFinal), tenant, defaultFileSvc, storageResolvers...)
+func formatIMOutboundAnswer(ctx context.Context, raw string, resolver *storageurl.FileServiceResolver) string {
+	return cleanIMContent(ctx, FormatIMDisplayContent(raw, StreamDisplayFinal), resolver)
 }
 
 // formatIMOutboundAnswerOrFallback guarantees that cleanup cannot turn a
@@ -152,11 +157,9 @@ func formatIMOutboundAnswer(ctx context.Context, raw string, tenant *types.Tenan
 func formatIMOutboundAnswerOrFallback(
 	ctx context.Context,
 	raw string,
-	tenant *types.Tenant,
-	defaultFileSvc interfaces.FileService,
-	storageResolvers ...interfaces.StorageBackendResolver,
+	resolver *storageurl.FileServiceResolver,
 ) string {
-	content := formatIMOutboundAnswer(ctx, raw, tenant, defaultFileSvc, storageResolvers...)
+	content := formatIMOutboundAnswer(ctx, raw, resolver)
 	if strings.TrimSpace(content) == "" {
 		return imNoAnswerFallback
 	}
@@ -175,7 +178,10 @@ func imQAFailureReply(err error) string {
 	if err == nil {
 		return imNoAnswerFallback
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return imTimeoutFallback
+	}
+	if errors.Is(err, context.Canceled) {
 		return imCancelledFallback
 	}
 	return imErrorFallback
@@ -184,11 +190,13 @@ func imQAFailureReply(err error) string {
 // cleanIMContent applies all IM-specific content transformations:
 //  1. Collapse <image> XML blocks back to plain markdown
 //  2. Strip <kb/> and <web/> citation tags
-//  3. Rewrite provider:// URLs to HTTP URLs (scheme-aware per tenant config)
-func cleanIMContent(ctx context.Context, content string, tenant *types.Tenant, defaultFileSvc interfaces.FileService, storageResolvers ...interfaces.StorageBackendResolver) string {
+//  3. Rewrite storage references to HTTP URLs using their owning storage instance
+func cleanIMContent(ctx context.Context, content string, resolver *storageurl.FileServiceResolver) string {
 	content = stripImageXMLTags(content)
 	content = stripIMCitationTags(content)
-	resolver := newIMFileServiceResolver(tenant, defaultFileSvc, storageResolvers...).WithContext(ctx)
+	if resolver != nil {
+		resolver.WithContext(ctx)
+	}
 	content = rewriteStorageURLs(ctx, content, resolver)
 	return content
 }
@@ -202,6 +210,21 @@ func newIMFileServiceResolver(
 	storageResolvers ...interfaces.StorageBackendResolver,
 ) *storageurl.FileServiceResolver {
 	return storageurl.NewFileServiceResolver(tenant, defaultSvc, storageResolvers...)
+}
+
+// Every platform and output mode uses the same resource-aware resolver. Keep
+// it scoped to the reply so shared KB images select their owner's backend and
+// multiple images on the same instance reuse its client during streaming.
+func (s *Service) newOutboundFileServiceResolver(
+	tenant *types.Tenant,
+	agent *types.CustomAgent,
+	kbIDs []string,
+) *storageurl.FileServiceResolver {
+	return newIMFileServiceResolver(tenant, s.defaultFileSvc, s.storageResolver).
+		WithResources(s.resourceCatalog, s.tenantService).
+		WithAuthorization(func(ctx context.Context, reference string) error {
+			return s.authorizeOutboundResource(ctx, tenant, agent, kbIDs, reference)
+		})
 }
 
 func buildIMFileServiceForProvider(
@@ -283,9 +306,9 @@ type inflightEntry struct {
 
 // Service orchestrates IM message handling:
 // 1. Receives a unified IncomingMessage from an Adapter
-// 2. Resolves or creates a WeKnora session for the IM channel
+// 2. Resolves or creates a Gamelib session for the IM channel
 // 3. Dispatches slash-commands (/help, /kb, /clear, etc.) without entering QA
-// 4. Calls the WeKnora QA pipeline for normal messages
+// 4. Calls the Gamelib QA pipeline for normal messages
 // 5. Collects the streaming answer and sends it back via the Adapter
 type Service struct {
 	db             *gorm.DB
@@ -295,7 +318,10 @@ type Service struct {
 	agentService   interfaces.CustomAgentService
 
 	// knowledgeService is used for saving IM file messages to knowledge bases.
-	knowledgeService interfaces.KnowledgeService
+	knowledgeService     interfaces.KnowledgeService
+	youTubeImportService interfaces.YouTubeImportService
+	frontendBaseURL      string
+	youtubeBatchTimeout  time.Duration
 
 	// kbService is used by slash-commands (/info) to list and inspect knowledge bases.
 	kbService interfaces.KnowledgeBaseService
@@ -315,6 +341,7 @@ type Service struct {
 	defaultFileSvc  interfaces.FileService
 	documentReader  interfaces.DocumentReader
 	storageResolver interfaces.StorageBackendResolver
+	resourceCatalog interfaces.ResourceCatalog
 
 	// cmdRegistry holds all registered slash-commands.
 	cmdRegistry *CommandRegistry
@@ -413,11 +440,9 @@ func formatQuotedContext(quote *QuotedMessage) string {
 // withIMIdentity injects a synthetic caller identity into the context for IM
 // callbacks. IM platforms verify their own signatures and bypass the auth
 // middleware, so the downstream QA pipeline would otherwise see an empty
-// UserID/TenantRole. Mirroring the API-key path's "system-<tenantID>" synthetic
-// user (recognised by types.IsSyntheticUserID) lets Organization-shared
-// knowledge bases be merged and resolved correctly, since the shared-KB code
-// gates on a non-empty UserID. Viewer is the least privilege sufficient to
-// retrieve shared KBs. The channel locale replaces any HTTP middleware value
+// UserID/TenantRole. A "system-<tenantID>" identity, recognised by
+// types.IsSyntheticUserID, gives downstream authorization an explicit tenant
+// and a read-only principal. The channel locale replaces HTTP middleware data
 // because webhook Accept-Language belongs to the IM platform, not the writer;
 // channels without an explicit locale use the deployment default.
 func withIMIdentity(ctx context.Context, channel *IMChannel, msg *IncomingMessage) context.Context {
@@ -432,6 +457,7 @@ func withIMIdentity(ctx context.Context, channel *IMChannel, msg *IncomingMessag
 	if msg != nil {
 		principalID := fmt.Sprintf("%d:%s:%s:%s", tenantID, channel.ID, msg.Platform, msg.UserID)
 		ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalIMUser, ID: principalID})
+		ctx = types.WithPrincipalAuthSource(ctx, types.AuthSourceIM)
 	}
 	ctx = context.WithValue(ctx, types.TenantRoleContextKey, types.TenantRoleViewer)
 	// IM bots have no live client that can complete an in-conversation MCP OAuth
@@ -509,7 +535,7 @@ func (s *Service) buildIMMCPAuthNotice(ctx context.Context, services []imMCPAuth
 		if authURL != "" {
 			lines = append(lines, fmt.Sprintf("• %s：%s", name, authURL))
 		} else {
-			lines = append(lines, fmt.Sprintf("• %s（请在 WeKnora 管理后台完成 OAuth 授权）", name))
+			lines = append(lines, fmt.Sprintf("• %s（请在 Gamelib 管理后台完成 OAuth 授权）", name))
 		}
 	}
 
@@ -857,6 +883,7 @@ func NewService(
 	redisClient *redis.Client,
 	appCfg *config.Config,
 	storageResolver interfaces.StorageBackendResolver,
+	resourceCatalog interfaces.ResourceCatalog,
 ) *Service {
 	// Resolve IM configuration with defaults.
 	workers, maxQueue, maxPerUser, globalMaxWorkers, rlWindow, rlMax := resolveIMConfig(appCfg)
@@ -882,6 +909,7 @@ func NewService(
 		defaultFileSvc:   defaultFileSvc,
 		documentReader:   documentReader,
 		storageResolver:  storageResolver,
+		resourceCatalog:  resourceCatalog,
 		oauthManager:     oauthManager,
 		cmdRegistry:      registry,
 		channels:         make(map[string]*channelState),
@@ -892,6 +920,10 @@ func NewService(
 		redis:            redisClient,
 		instanceID:       instanceID,
 		stopCh:           make(chan struct{}),
+	}
+
+	if appCfg != nil {
+		s.frontendBaseURL = appCfg.FrontendBaseURL
 	}
 
 	// Initialize the QA worker pool and bounded queue.
@@ -1620,7 +1652,7 @@ func sameChannelRuntimeConfig(cached, fresh *IMChannel) bool {
 		equalChannelCredentials(cached.Credentials, fresh.Credentials)
 }
 
-func equalChannelCredentials(left, right types.JSON) bool {
+func equalChannelCredentials(left, right Credentials) bool {
 	var leftValue, rightValue any
 	if err := json.Unmarshal(left, &leftValue); err != nil {
 		return string(left) == string(right)
@@ -1801,7 +1833,7 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 	sessionCtx := context.WithValue(ctx, types.TenantInfoContextKey, tenant)
 	sessionCtx = withIMIdentity(sessionCtx, channel, msg)
 
-	// 2. Resolve or create a WeKnora session
+	// 2. Resolve or create a Gamelib session
 	channelSession, err := s.resolveSession(sessionCtx, msg, tenantID, agentID, channelID, channel.SessionMode)
 	if err != nil {
 		return fmt.Errorf("resolve session: %w", err)
@@ -1832,7 +1864,7 @@ func (s *Service) HandleMessage(ctx context.Context, msg *IncomingMessage, chann
 		return nil
 	}
 
-	// 4. Get the WeKnora session
+	// 4. Get the Gamelib session
 	session, err := s.sessionService.GetSession(sessionCtx, channelSession.SessionID)
 	if err != nil {
 		// The underlying session may have been deleted from the UI while the
@@ -1994,6 +2026,12 @@ func (s *Service) executeQARequest(req *qaRequest) {
 		)
 	}
 
+	// Deterministic imports share the normal queue, rate limit and cancellation.
+	if s.importYouTubeMessage(req) {
+		return
+	}
+	ctx = req.ctx
+
 	// Determine output mode from channel config.
 	streamDisabled := req.channel.OutputMode == "full"
 
@@ -2031,7 +2069,8 @@ func (s *Service) executeQARequest(req *qaRequest) {
 
 	outCtx := imOutboundContext(ctx)
 	reply := &ReplyMessage{
-		Content: formatIMOutboundAnswerOrFallback(outCtx, answer, req.tenant, s.defaultFileSvc, s.storageResolver),
+		Content: formatIMOutboundAnswerOrFallback(outCtx, answer,
+			s.newOutboundFileServiceResolver(req.tenant, req.agent, kbIDs)),
 		IsFinal: true,
 	}
 	if err := req.adapter.SendReply(outCtx, req.msg, reply); err != nil {
@@ -2061,15 +2100,18 @@ func (s *Service) handleMessageFullOutput(
 	tenant *types.Tenant,
 ) error {
 	streamID, err := streamer.StartStream(ctx, msg)
+	qaCtx, qaCancel := context.WithTimeout(ctx, imFullOutputTimeout)
+	defer qaCancel()
+	qaCtx = withFullOutputFallback(qaCtx)
 	if err != nil {
 		logger.Warnf(ctx, "[IM] StartStream failed for full output, falling back to plain reply: %v", err)
 		return s.fallbackNonStream(
-			ctx, msg, session, customAgent, kbIDs, attachments, imageURLs, adapter, userKey, tenant,
+			qaCtx, msg, session, customAgent, kbIDs, attachments, imageURLs, adapter, userKey, tenant,
 		)
 	}
 
 	answer, qaErr := s.runQA(
-		ctx, session, msg.Content, customAgent, kbIDs, attachments, imageURLs, userKey, msg.Quote,
+		qaCtx, session, msg.Content, customAgent, kbIDs, attachments, imageURLs, userKey, msg.Quote,
 	)
 	if qaErr != nil {
 		logger.Errorf(ctx, "[IM] Full-output QA failed: %v, sending fallback reply", qaErr)
@@ -2079,7 +2121,8 @@ func (s *Service) handleMessageFullOutput(
 	// QA (and /stop) may have cancelled ctx. Platform updates must still run so
 	// the thinking card is replaced instead of hanging forever.
 	outCtx := imOutboundContext(ctx)
-	finalContent := formatIMOutboundAnswerOrFallback(outCtx, answer, tenant, s.defaultFileSvc, s.storageResolver)
+	finalContent := formatIMOutboundAnswerOrFallback(outCtx, answer,
+		s.newOutboundFileServiceResolver(tenant, customAgent, kbIDs))
 
 	finalizeErr := streamer.FinalizeStream(outCtx, msg, streamID, finalContent)
 	if finalizeErr != nil {
@@ -2150,7 +2193,7 @@ func (s *Service) handleCommand(
 	switch result.Action {
 	case ActionClear:
 		// Soft-delete the current ChannelSession so the next IM message
-		// starts a completely fresh WeKnora session. Conversation history
+		// starts a completely fresh Gamelib session. Conversation history
 		// is keyed by session ID and rebuilt from DB on demand, so no
 		// separate cache invalidation step is needed.
 		if err := s.db.Model(&ChannelSession{}).
@@ -2244,7 +2287,7 @@ func (s *Service) sendStreamReply(ctx context.Context, msg *IncomingMessage, str
 	return nil
 }
 
-// isSessionNotFound reports whether err indicates the underlying WeKnora
+// isSessionNotFound reports whether err indicates the underlying Gamelib
 // session no longer exists. The session repository translates GORM's
 // ErrRecordNotFound into apperrors.ErrSessionNotFound, so the application
 // sentinel is what GetSession returns today; the GORM check is kept as a
@@ -2321,7 +2364,7 @@ func imInitialSessionTitle(msg *IncomingMessage, identityTitle func(*IncomingMes
 }
 
 // resolveUserSession finds or creates a ChannelSession keyed by (platform, user_id, chat_id, tenant_id, agent_id).
-// This is the original session resolution strategy.
+// Only mappings with an empty thread_id belong to user mode.
 //
 // Invariant: a cache miss creates a brand-new session — we never attach a second
 // mapping to an existing session. The session-list source filter (repository
@@ -2329,7 +2372,9 @@ func imInitialSessionTitle(msg *IncomingMessage, identityTitle func(*IncomingMes
 // re-maps an existing session, that JOIN needs a one-row-per-session guard.
 func (s *Service) resolveUserSession(ctx context.Context, msg *IncomingMessage, tenantID uint64, agentID string, imChannelID string) (*ChannelSession, error) {
 	var cs ChannelSession
-	result := s.db.Where("platform = ? AND user_id = ? AND chat_id = ? AND tenant_id = ? AND agent_id = ? AND deleted_at IS NULL",
+	result := s.db.Where(
+		"platform = ? AND user_id = ? AND chat_id = ? AND tenant_id = ? "+
+			"AND agent_id = ? AND thread_id = '' AND deleted_at IS NULL",
 		string(msg.Platform), msg.UserID, msg.ChatID, tenantID, agentID).
 		First(&cs)
 
@@ -2341,7 +2386,7 @@ func (s *Service) resolveUserSession(ctx context.Context, msg *IncomingMessage, 
 		return nil, fmt.Errorf("query channel session: %w", result.Error)
 	}
 
-	// Create a new WeKnora session. Start untitled when there's text to summarise
+	// Create a new Gamelib session. Start untitled when there's text to summarise
 	// so it gets a content-based title after the first message (see HandleMessage);
 	// fall back to the IM identity title otherwise.
 	title := imInitialSessionTitle(msg, buildUserSessionTitle)
@@ -2373,7 +2418,9 @@ func (s *Service) resolveUserSession(ctx context.Context, msg *IncomingMessage, 
 			logger.Warnf(ctx, "[IM] Failed to clean up orphaned session %s: %v", createdSession.ID, delErr)
 		}
 		var existing ChannelSession
-		if findErr := s.db.Where("platform = ? AND user_id = ? AND chat_id = ? AND tenant_id = ? AND agent_id = ? AND deleted_at IS NULL",
+		if findErr := s.db.Where(
+			"platform = ? AND user_id = ? AND chat_id = ? AND tenant_id = ? "+
+				"AND agent_id = ? AND thread_id = '' AND deleted_at IS NULL",
 			string(msg.Platform), msg.UserID, msg.ChatID, tenantID, agentID).
 			First(&existing).Error; findErr != nil {
 			return nil, fmt.Errorf("create channel session: %w (lookup fallback: %v)", err, findErr)
@@ -2855,6 +2902,7 @@ func (s *Service) handleMessageStream(ctx context.Context, msg *IncomingMessage,
 	// XML tags that straddle a chunk boundary (see holdbackCutoff).
 	ticker := time.NewTicker(streamFlushInterval)
 	defer ticker.Stop()
+	fileResolver := s.newOutboundFileServiceResolver(tenant, customAgent, kbIDs)
 
 	flush := func() {
 		bufMu.Lock()
@@ -2871,7 +2919,7 @@ func (s *Service) handleMessageStream(ctx context.Context, msg *IncomingMessage,
 			displaySource = displaySource[:cut]
 		}
 
-		display := cleanIMContent(ctx, displaySource, tenant, s.defaultFileSvc, s.storageResolver)
+		display := cleanIMContent(ctx, displaySource, fileResolver)
 		if err := streamer.UpdateStreamContent(ctx, msg, streamID, display); err != nil {
 			logger.Warnf(ctx, "[IM] UpdateStreamContent failed: %v", err)
 		}
@@ -2911,7 +2959,7 @@ loop:
 	bufMu.Unlock()
 
 	outCtx := imOutboundContext(ctx)
-	finalDisplay := cleanIMContent(outCtx, FormatIMFinalFromParts(parts), tenant, s.defaultFileSvc, s.storageResolver)
+	finalDisplay := cleanIMContent(outCtx, FormatIMFinalFromParts(parts), fileResolver)
 	if noVisibleContent || finalDisplay == "" {
 		fallback := imNoAnswerFallback
 		if finalErr != nil {
@@ -2975,15 +3023,15 @@ func (s *Service) fallbackNonStream(ctx context.Context, msg *IncomingMessage, s
 
 	outCtx := imOutboundContext(ctx)
 	return adapter.SendReply(outCtx, msg, &ReplyMessage{
-		Content: formatIMOutboundAnswerOrFallback(outCtx, answer, tenant, s.defaultFileSvc, s.storageResolver),
+		Content: formatIMOutboundAnswerOrFallback(outCtx, answer,
+			s.newOutboundFileServiceResolver(tenant, customAgent, kbIDs)),
 		IsFinal: true,
 	})
 }
 
-// runQA executes the WeKnora QA pipeline and returns the full answer text.
+// runQA executes the Gamelib QA pipeline and returns the full answer text.
 func (s *Service) runQA(ctx context.Context, session *types.Session, query string, customAgent *types.CustomAgent, kbIDs []string, attachments types.MessageAttachments, imageURLs []string, userKey string, quote *QuotedMessage) (string, error) {
-	// Cancellable context (no hard deadline): each agent round has its own
-	// LLMCallTimeout. The context can still be cancelled by /stop.
+	// Preserve the caller's deadline and allow /stop to cancel this QA run.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -3119,7 +3167,11 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 			logger.Debugf(ctx, "[IM] QuotedContext set: length=%d", len(req.QuotedContext))
 		}
 		if useAgent {
-			err = s.sessionService.AgentQA(ctx, req, eventBus)
+			if cfg, ok := ctx.Value(fullOutputFallbackKey{}).(fullOutputFallbackConfig); ok && cfg.modelID != "" {
+				err = s.runFullOutputAgent(ctx, req, eventBus, cfg)
+			} else {
+				err = s.sessionService.AgentQA(ctx, req, eventBus)
+			}
 		} else {
 			err = s.sessionService.KnowledgeQA(ctx, req, eventBus)
 		}
@@ -3140,14 +3192,20 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 			waitForIMAgentComplete(ctx, completeDone, session.ID)
 		}
 	case <-ctx.Done():
-		// Mark assistant message as completed to avoid dangling incomplete records
-		assistantMsg.Content = imCancelledFallback
+	}
+	// The QA worker may close done at the same time as cancellation. Handle
+	// both select outcomes identically so history always gets a terminal state.
+	if err := ctx.Err(); err != nil {
+		answerMu.Lock()
+		assistantMsg.Content = imQAFailureReply(err)
 		assistantMsg.IsCompleted = true
-		// Use a fresh context since the original is cancelled
-		if updateErr := s.messageService.UpdateMessage(context.WithoutCancel(ctx), assistantMsg); updateErr != nil {
+		completedMessage := *assistantMsg
+		answerMu.Unlock()
+		// A late completion callback must not race with persistence.
+		if updateErr := s.messageService.UpdateMessage(context.WithoutCancel(ctx), &completedMessage); updateErr != nil {
 			logger.Warnf(ctx, "[IM] Failed to update cancelled assistant message: %v", updateErr)
 		}
-		return "", fmt.Errorf("QA cancelled: %w", ctx.Err())
+		return "", fmt.Errorf("QA cancelled: %w", err)
 	}
 
 	answerMu.Lock()
@@ -3157,6 +3215,14 @@ func (s *Service) runQA(ctx context.Context, session *types.Session, query strin
 	answerMu.Unlock()
 
 	if answer == "" && qaError != nil {
+		answerMu.Lock()
+		assistantMsg.Content = imQAFailureReply(qaError)
+		assistantMsg.IsCompleted = true
+		completedMessage := *assistantMsg
+		answerMu.Unlock()
+		if updateErr := s.messageService.UpdateMessage(context.WithoutCancel(ctx), &completedMessage); updateErr != nil {
+			logger.Warnf(ctx, "[IM] Failed to update failed assistant message: %v", updateErr)
+		}
 		return "", qaError
 	}
 	if answer == "" {
@@ -3190,9 +3256,8 @@ func (s *Service) ListChannelsByAgent(agentID string, tenantID uint64) ([]IMChan
 }
 
 // ChannelWithAgent augments an IMChannel summary with its owning agent's display name.
-// Credentials are intentionally omitted so this type is safe to return from a
-// tenant-scoped list endpoint; callers that need credentials must use the
-// per-agent endpoint which enforces the same tenant scope anyway.
+// Credentials are intentionally omitted so this type is safe to return from the
+// tenant-scoped list endpoint.
 type ChannelWithAgent struct {
 	ID          string    `json:"id"`
 	TenantID    uint64    `json:"tenant_id"`
@@ -3236,6 +3301,9 @@ func (s *Service) ListChannelsByTenant(ctx context.Context, tenantID uint64) ([]
 		return nil, err
 	}
 	relocalizeBuiltinChannelAgentNames(ctx, rows)
+	for i := range rows {
+		rows[i].BotIdentity = sanitizeBotIdentityForResponse(rows[i].BotIdentity)
+	}
 	return rows, nil
 }
 
@@ -3320,10 +3388,96 @@ func (s *Service) UpdateChannel(channel *IMChannel) error {
 	if err := s.checkDuplicateBot(channel, channel.ID); err != nil {
 		return err
 	}
-	if err := s.db.Save(channel).Error; err != nil {
+	if err := channel.BeforeSave(s.db); err != nil {
 		return err
 	}
+	now := time.Now()
+	// Use a tenant- and soft-delete-scoped UPDATE rather than gorm.Save so a
+	// concurrent DELETE cannot be resurrected by gorm.Save's upsert fallback.
+	res := s.db.Model(&IMChannel{}).
+		Where("id = ? AND tenant_id = ? AND deleted_at IS NULL", channel.ID, channel.TenantID).
+		UpdateColumns(map[string]any{
+			"name":              channel.Name,
+			"mode":              channel.Mode,
+			"output_mode":       channel.OutputMode,
+			"locale":            channel.Locale,
+			"session_mode":      channel.SessionMode,
+			"knowledge_base_id": channel.KnowledgeBaseID,
+			"enabled":           channel.Enabled,
+			"agent_id":          channel.AgentID,
+			"bot_identity":      channel.BotIdentity,
+			"credentials":       channel.Credentials,
+			"updated_at":        now,
+		})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	channel.UpdatedAt = now
 	// Restart channel: stop old, start new if enabled
+	s.StopChannel(channel.ID)
+	if channel.Enabled {
+		if err := s.StartChannel(channel); err != nil {
+			logger.Warnf(context.Background(), "[IM] Updated channel %s but failed to restart: %v", channel.ID, err)
+		}
+	}
+	s.publishChannelConfigChange(channel.ID)
+	return nil
+}
+
+// UpdateChannelMetadata updates non-credential fields on an existing channel
+// without touching credentials in the database. This prevents metadata-only
+// edits from clobbering encrypted credentials (or concurrent credential
+// rotations) when SYSTEM_AES_KEY is temporarily unavailable or rotated.
+// When modeChanged is true and credentials are readable, bot_identity is also
+// recomputed and checked for duplicates.
+func (s *Service) UpdateChannelMetadata(channel *IMChannel, modeChanged bool) error {
+	if err := validateChannelTransport(channel); err != nil {
+		return err
+	}
+	if channel.SessionMode == "" {
+		channel.SessionMode = string(SessionModeUser)
+	}
+	if err := channel.validateSessionMode(); err != nil {
+		return err
+	}
+	if err := channel.normalizeAndValidateLocale(); err != nil {
+		return err
+	}
+
+	now := time.Now()
+	cols := map[string]any{
+		"name":              channel.Name,
+		"mode":              channel.Mode,
+		"output_mode":       channel.OutputMode,
+		"locale":            channel.Locale,
+		"session_mode":      channel.SessionMode,
+		"knowledge_base_id": channel.KnowledgeBaseID,
+		"enabled":           channel.Enabled,
+		"agent_id":          channel.AgentID,
+		"updated_at":        now,
+	}
+	if modeChanged && imCredentialsConfigured(channel.Credentials) {
+		if err := s.checkDuplicateBot(channel, channel.ID); err != nil {
+			return err
+		}
+		channel.BotIdentity = channel.computeBotIdentity()
+		cols["bot_identity"] = channel.BotIdentity
+	}
+
+	res := s.db.Model(&IMChannel{}).
+		Where("id = ? AND tenant_id = ? AND deleted_at IS NULL", channel.ID, channel.TenantID).
+		UpdateColumns(cols)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	channel.UpdatedAt = now
+
 	s.StopChannel(channel.ID)
 	if channel.Enabled {
 		if err := s.StartChannel(channel); err != nil {
@@ -3378,9 +3532,22 @@ func (s *Service) ToggleChannel(channelID string, tenantID uint64) (*IMChannel, 
 		return nil, err
 	}
 	ch.Enabled = !ch.Enabled
-	if err := s.db.Save(&ch).Error; err != nil {
-		return nil, err
+	now := time.Now()
+	// Update only enabled/updated_at so toggling never rewrites or blanks
+	// encrypted credentials (even if SYSTEM_AES_KEY was temporarily rotated).
+	res := s.db.Model(&IMChannel{}).
+		Where("id = ? AND tenant_id = ? AND deleted_at IS NULL", channelID, tenantID).
+		UpdateColumns(map[string]any{
+			"enabled":    ch.Enabled,
+			"updated_at": now,
+		})
+	if res.Error != nil {
+		return nil, res.Error
 	}
+	if res.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	ch.UpdatedAt = now
 	if ch.Enabled {
 		if err := s.StartChannel(&ch); err != nil {
 			logger.Warnf(context.Background(), "[IM] Failed to start channel %s after enable: %v", ch.ID, err)
@@ -3397,14 +3564,14 @@ func (s *Service) ToggleChannel(channelID string, tenantID uint64) (*IMChannel, 
 // The DB unique index on bot_identity serves as an additional safety net.
 // excludeID is the channel's own ID (for updates); pass "" for new channels.
 func (s *Service) checkDuplicateBot(channel *IMChannel, excludeID string) error {
-	// Compute bot_identity the same way the BeforeSave hook will
-	botKey := channel.computeBotIdentity()
-	if botKey == "" {
+	// Match both canonical and any legacy bot_identity representations.
+	botKeys := channel.candidateBotIdentities()
+	if len(botKeys) == 0 {
 		return nil
 	}
 
 	var existing IMChannel
-	query := s.db.Where("bot_identity = ? AND deleted_at IS NULL", botKey)
+	query := s.db.Where("bot_identity IN ? AND deleted_at IS NULL", botKeys)
 	if excludeID != "" {
 		query = query.Where("id != ?", excludeID)
 	}
@@ -3414,7 +3581,17 @@ func (s *Service) checkDuplicateBot(channel *IMChannel, excludeID string) error 
 		}
 		return fmt.Errorf("check duplicate bot: %w", err)
 	}
-	return fmt.Errorf("duplicate_bot: this bot is already bound to channel %q (%s); each bot can only be connected to one channel", existing.Name, existing.ID)
+	if existing.TenantID != channel.TenantID {
+		return fmt.Errorf(
+			"duplicate_bot: this bot is already bound to another channel; " +
+				"each bot can only be connected to one channel",
+		)
+	}
+	return fmt.Errorf(
+		"duplicate_bot: this bot is already bound to channel %q (%s); "+
+			"each bot can only be connected to one channel",
+		existing.Name, existing.ID,
+	)
 }
 
 // ── File message handling ──────────────────────────────────────────────
@@ -3423,15 +3600,6 @@ func (s *Service) checkDuplicateBot(channel *IMChannel, excludeID string) error 
 // configured knowledge base asynchronously. The user receives a notification
 // at the start and end of processing.
 // ────────────────────────────────────────────────────────────────────────
-
-// supportedKBFileExts is the set of file extensions that can be saved to a knowledge base.
-var supportedKBFileExts = map[string]bool{
-	"pdf": true, "txt": true, "docx": true, "doc": true,
-	"md": true, "markdown": true,
-	"png": true, "jpg": true, "jpeg": true, "gif": true,
-	"csv": true, "xlsx": true, "xls": true,
-	"pptx": true, "ppt": true,
-}
 
 // fileMessageQAContent turns a file-only platform event into a valid QA query.
 // IM adapters intentionally leave Content empty for file/image messages, while
@@ -3465,7 +3633,8 @@ func (s *Service) processDownloadedFileToKnowledgeBase(ctx context.Context, chan
 
 	fileName := file.fileName
 	ext := fileExtension(fileName)
-	if !supportedKBFileExts[ext] {
+	// Share the upload policy so IM does not silently discard supported formats.
+	if !utils.IsSupportedImportExtension(ext) {
 		logger.Infof(ctx, "[IM] Unsupported file type after download: %s (file=%s)", ext, fileName)
 		return false, fmt.Errorf("unsupported file type: %s", ext)
 	}
@@ -3522,11 +3691,10 @@ func newInMemoryFileHeader(filename string, data []byte) *multipart.FileHeader {
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 
-	h := make(textproto.MIMEHeader)
-	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, filename))
-	h.Set("Content-Type", "application/octet-stream")
-
-	part, err := writer.CreatePart(h)
+	// CreateFormFile escapes the filename for Content-Disposition. Building
+	// the header by string concatenation left quotes unescaped, so an
+	// attachment such as `Q4 "Final".md` parsed back as an unreadable header.
+	part, err := writer.CreateFormFile("file", filename)
 	if err != nil {
 		// Fallback: return a minimal FileHeader
 		return &multipart.FileHeader{Filename: filename, Size: int64(len(data))}

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/JORDYNing/KnowBase/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/types/interfaces"
 )
 
 // resolvingCatalog answers Resolve from a fixed handle → tenant map and records
@@ -36,6 +36,12 @@ func (c *resolvingCatalog) Register(
 	context.Context, uint64, string, interfaces.ResourceRegistration,
 ) (string, error) {
 	return "", errors.New("unused")
+}
+
+// ReuseByContentHash stays a miss so the catalog under test is only consulted
+// through the resolution paths these tests cover.
+func (c *resolvingCatalog) ReuseByContentHash(context.Context, uint64, string) (string, bool, error) {
+	return "", false, nil
 }
 
 func (c *resolvingCatalog) ResolvePath(

@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Tencent/WeKnora/internal/application/repository"
-	"github.com/Tencent/WeKnora/internal/sandbox"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/application/repository"
+	"github.com/JORDYNing/KnowBase/internal/sandbox"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 const userEnvTenantID = uint64(7)
@@ -61,17 +61,29 @@ func (r *userEnvConfigRepo) ListByTenant(
 func (r *userEnvConfigRepo) ListAll(context.Context) ([]*types.TenantSandboxConfigEntity, error) {
 	panic("ListAll is outside the user env surface")
 }
+
 func (r *userEnvConfigRepo) Update(context.Context, *types.TenantSandboxConfigEntity) error {
 	panic("Update is outside the user env surface")
 }
+
 func (r *userEnvConfigRepo) SoftDelete(context.Context, uint64, string) error {
 	panic("SoftDelete is outside the user env surface")
 }
+
 func (r *userEnvConfigRepo) SetCordon(context.Context, uint64, string, time.Time) error {
 	panic("SetCordon is outside the user env surface")
 }
+
 func (r *userEnvConfigRepo) ClearCordon(context.Context, uint64, string) error {
 	panic("ClearCordon is outside the user env surface")
+}
+
+func (r *userEnvConfigRepo) RefreshCordon(context.Context, uint64, string, time.Time, time.Time) error {
+	panic("RefreshCordon is outside the user env surface")
+}
+
+func (r *userEnvConfigRepo) ClearCordonIf(context.Context, uint64, string, time.Time) error {
+	panic("ClearCordonIf is outside the user env surface")
 }
 
 var _ repository.TenantSandboxConfigRepository = (*userEnvConfigRepo)(nil)
@@ -293,7 +305,7 @@ func TestSetMineRejectsUnusableNames(t *testing.T) {
 	svc, repo := newUserEnvFixture(t)
 	ctx := userEnvCtx(userEnvTenantID, "alice")
 
-	for _, name := range []string{"PATH", "WEKNORA_SKILL_OUTPUT_DIR", "lower_case", "HAS SPACE", ""} {
+	for _, name := range []string{"PATH", "GAMELIB_SKILL_OUTPUT_DIR", "lower_case", "HAS SPACE", ""} {
 		t.Run(name, func(t *testing.T) {
 			require.Error(t, svc.SetMineSandbox(ctx, "cfg-1", name, "whatever"))
 		})
@@ -457,7 +469,7 @@ func TestCaptureSkillEnvSkipsUndeclaredAndReservedNames(t *testing.T) {
 			"USER_TOKEN":        "keep-me",
 			"INVENTED":          "no",
 			"PATH":              "/bin",
-			"WEKNORA_SKILL_DIR": "no",
+			"GAMELIB_SKILL_DIR": "no",
 		}))
 
 	require.Len(t, repo.userEnvs, 1)

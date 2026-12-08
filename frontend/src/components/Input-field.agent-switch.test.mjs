@@ -51,20 +51,18 @@ test('selecting an agent leaves web search off until the user enables it', () =>
 
   assert.notEqual(handleSelectAgentStart, -1)
   assert.notEqual(handleSelectAgentEnd, -1)
-  assert.match(handleSelectAgent, /settingsStore\.selectAgent\(agent\.id, sourceTenantId\)/)
+  assert.match(handleSelectAgent, /settingsStore\.selectAgent\(agent\.id\)/)
   assert.doesNotMatch(handleSelectAgent, /agentWebSearch/)
   assert.doesNotMatch(handleSelectAgent, /settingsStore\.toggleWebSearch/)
 })
 
-test('shared-agent web search button waits for source readiness metadata', () => {
-  const showWebSearchStart = inputField.indexOf('const showWebSearchButton = computed')
-  const showWebSearchEnd = inputField.indexOf('const showImageUploadButton', showWebSearchStart)
-  const showWebSearchButton = inputField.slice(showWebSearchStart, showWebSearchEnd)
-
-  assert.notEqual(showWebSearchStart, -1)
-  assert.notEqual(showWebSearchEnd, -1)
-  assert.match(showWebSearchButton, /isWebSearchReadinessKnown/)
-  assert.match(showWebSearchButton, /selectedSharedAgent\.value\?\.web_search_ready/)
+test('web search readiness uses only the current workspace provider', () => {
+  const start = inputField.indexOf('const showWebSearchButton = computed')
+  const end = inputField.indexOf('const showImageUploadButton', start)
+  const source = inputField.slice(start, end)
+  assert.match(source, /isTenantWebSearchReady\(webSearchProviders\.value\)/)
+  assert.match(source, /isAgentWebSearchReady/)
+  assert.doesNotMatch(source, /sourceTenant|SharedAgent/)
 })
 
 test('one composer action switches between stop and send', () => {
@@ -91,9 +89,12 @@ test('mid-run send is limited to agent sessions', () => {
   assert.match(chatView, /:canSteer="isAgentStreamSession\(\)"/)
 
   const fnStart = inputField.indexOf('const createSession = async')
-  const fn = inputField.slice(fnStart, fnStart + 1600)
+  const fnEnd = inputField.indexOf('const updateAgentModeDropdownPosition =', fnStart)
+  const fn = inputField.slice(fnStart, fnEnd)
   assert.notEqual(fnStart, -1)
+  assert.ok(fnEnd > fnStart)
   assert.match(fn, /if \(!props\.canSteer\)/)
+  assert.ok(fn.includes("emit('steer-msg'"))
   // The guard must come before anything queues the message.
   assert.ok(
     fn.indexOf('props.canSteer') < fn.indexOf("emit('steer-msg'"),

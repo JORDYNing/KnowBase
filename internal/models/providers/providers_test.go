@@ -2,24 +2,27 @@ package providers_test
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/Tencent/WeKnora/internal/models"
-	"github.com/Tencent/WeKnora/internal/models/api"
-	"github.com/Tencent/WeKnora/internal/models/providers"
-	modelruntime "github.com/Tencent/WeKnora/internal/models/runtime"
-	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/JORDYNing/KnowBase/internal/models"
+	"github.com/JORDYNing/KnowBase/internal/models/api"
+	"github.com/JORDYNing/KnowBase/internal/models/api/anthropicmessages"
+	"github.com/JORDYNing/KnowBase/internal/models/api/openaicompletions"
+	"github.com/JORDYNing/KnowBase/internal/models/providers"
+	modelruntime "github.com/JORDYNing/KnowBase/internal/models/runtime"
+	"github.com/JORDYNing/KnowBase/internal/types"
 )
 
 // expectedIDs is every built-in vendor this package links.
 var expectedIDs = []string{
-	"generic", "weknoracloud", "huggingface_tei",
+	"generic", "huggingface_tei",
 	"aliyun", "zhipu", "volcengine", "hunyuan", "siliconflow", "deepseek",
 	"minimax", "moonshot", "mimo", "modelscope", "qianfan", "qiniu", "longcat", "lkeap",
 	"openai", "azure_openai", "anthropic", "gemini",
 	"openrouter", "litellm", "requesty", "pinecone",
-	"jina", "nvidia", "novita", "gpustack",
+	"jina", "nvidia", "novita", "gpustack", "cohere", "runcrate",
 }
 
 func TestMinimaxOfficialDefaultURLs(t *testing.T) {
@@ -82,8 +85,8 @@ func TestBuiltinDefaultURLsAcrossModelTypes(t *testing.T) {
 }
 
 func TestAllVendorsRegistered(t *testing.T) {
-	if len(expectedIDs) != 29 {
-		t.Fatalf("expected 29 vendor ids in the spec, got %d", len(expectedIDs))
+	if len(expectedIDs) != 30 {
+		t.Fatalf("expected 30 vendor ids in the spec, got %d", len(expectedIDs))
 	}
 	for _, id := range expectedIDs {
 		v, ok := modelruntime.Get(id)
@@ -282,6 +285,11 @@ func TestOpenAIProtocolSelection(t *testing.T) {
 	}
 }
 
+// claudeNoSamplingModels reject non-default temperature/top_p/top_k values.
+var claudeNoSamplingModels = []string{
+	"claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-sonnet-5", "claude-fable-5", "claude-fable-5-1",
+}
+
 func resolve(t *testing.T, provider, model string) *modelruntime.Resolved {
 	t.Helper()
 	r, err := modelruntime.Resolve(modelruntime.Ref{Provider: provider, Model: model})
@@ -303,6 +311,21 @@ func TestFamilyExpectations(t *testing.T) {
 	}
 	if r := resolve(t, "azure_openai", "gpt-5.4-prod"); r.OpenAICompletions.SupportsTemperature {
 		t.Error("azure gpt-5* deployment should not support temperature")
+	}
+	// Claude Opus 4.7 and later and Sonnet 5 reject non-default sampling
+	// values, so the internal pipelines that set a fixed temperature must not
+	// send temperature or top_p to these models.
+	for _, model := range claudeNoSamplingModels {
+		r := resolve(t, "anthropic", model)
+		if r.AnthropicMessages.SupportsTemperature {
+			t.Errorf("anthropic/%s should not support temperature", model)
+		}
+		if r.AnthropicMessages.SupportsTopP {
+			t.Errorf("anthropic/%s should not support top_p", model)
+		}
+	}
+	if r := resolve(t, "anthropic", "claude-sonnet-4-6"); !r.AnthropicMessages.SupportsTemperature {
+		t.Error("anthropic/claude-sonnet-4-6 should still support temperature")
 	}
 	// A deployment named exactly gpt-5 / gpt-5-mini / gpt-5-nano must agree
 	// with the openai vendor: the original GPT-5 trio rejects
@@ -477,20 +500,6 @@ func TestHooks(t *testing.T) {
 		t.Errorf("azure legacy embedding api-version = %q", q["api-version"])
 	}
 
-	wk, _ := modelruntime.Get("weknoracloud")
-	u, _ = wk.Endpoint(providers.EndpointRequest{
-		BaseURL: "https://weknora.weixin.qq.com/", ModelType: types.ModelTypeKnowledgeQA,
-	})
-	if u != "https://weknora.weixin.qq.com/api/v1/chat/completions" {
-		t.Errorf("weknoracloud endpoint = %q", u)
-	}
-	if wk.Auth != providers.AuthSigned || wk.Signer == nil {
-		t.Error("weknoracloud should use a signer")
-	}
-	if err := wk.ValidateConfig(&providers.Config{}); err != nil {
-		t.Errorf("weknoracloud validate should pass without key: %v", err)
-	}
-
 	generic, _ := modelruntime.Get("generic")
 	if err := generic.ValidateConfig(&providers.Config{ModelName: "m"}); err == nil {
 		t.Error("generic validate should require a base URL")
@@ -552,5 +561,183 @@ func TestSignedRerankCredentialLabels(t *testing.T) {
 				t.Errorf("chat should keep the generic API-key wording, got %q", other.Label)
 			}
 		})
+	}
+}
+
+// TestClaudeNoSamplingRequestBody builds the request body the way NewRemoteChat
+// does, from the resolved catalog entry. With thinking off, the anthropic
+// adapter sends top_p when temperature is not supported, so both flags have to
+// be off for these models to receive neither field.
+func TestClaudeNoSamplingRequestBody(t *testing.T) {
+	build := func(t *testing.T, model string, effort api.ReasoningEffort) map[string]any {
+		t.Helper()
+		r := resolve(t, "anthropic", model)
+		c := anthropicmessages.New(anthropicmessages.Config{
+			Endpoint:       api.Endpoint{Model: r.RemoteModel},
+			Settings:       r.AnthropicMessages,
+			ThinkingLevels: r.ThinkingLevels,
+			Reasoning:      r.Spec.Reasoning,
+		})
+		body, err := c.BuildRequestBody(
+			[]api.Message{{Role: "user", Content: "Hi"}},
+			&api.Options{Temperature: 1, TopP: 0.9, ReasoningEffort: effort},
+			false,
+		)
+		if err != nil {
+			t.Fatalf("build %s: %v", model, err)
+		}
+		return body
+	}
+
+	for _, model := range claudeNoSamplingModels {
+		efforts := []api.ReasoningEffort{""}
+		if r := resolve(t, "anthropic", model); r.ThinkingLevels.Supports(api.ReasoningOff) {
+			efforts = append(efforts, api.ReasoningOff)
+		}
+		for _, effort := range efforts {
+			body := build(t, model, effort)
+			for _, field := range []string{"temperature", "top_p", "top_k"} {
+				if _, ok := body[field]; ok {
+					t.Errorf("anthropic/%s (reasoning %q) sent %s", model, effort, field)
+				}
+			}
+		}
+	}
+
+	if body := build(t, "claude-sonnet-4-6", api.ReasoningOff); body["temperature"] != 1.0 {
+		t.Errorf("anthropic/claude-sonnet-4-6 should still send temperature, got %v", body["temperature"])
+	}
+}
+
+// TestClaude55Models pins how the Claude 5.5 entries turn thinking off and
+// that none of them receives sampling parameters or budget_tokens: Opus 5.5
+// cannot turn thinking off, Sonnet 5.5 turns up-front thinking off with
+// "between_tools" (it rejects "disabled"), and Haiku 5.5 accepts "disabled".
+func TestClaude55Models(t *testing.T) {
+	build := func(t *testing.T, model string, effort api.ReasoningEffort) map[string]any {
+		t.Helper()
+		r := resolve(t, "anthropic", model)
+		c := anthropicmessages.New(anthropicmessages.Config{
+			Endpoint:       api.Endpoint{Model: r.RemoteModel},
+			Settings:       r.AnthropicMessages,
+			ThinkingLevels: r.ThinkingLevels,
+			Reasoning:      r.Spec.Reasoning,
+		})
+		body, err := c.BuildRequestBody(
+			[]api.Message{{Role: "user", Content: "Hi"}},
+			&api.Options{Temperature: 0.3, TopP: 0.9, ReasoningEffort: effort},
+			false,
+		)
+		if err != nil {
+			t.Fatalf("build %s: %v", model, err)
+		}
+		return body
+	}
+
+	offBody := map[string]any{
+		"claude-opus-5-5":   nil,
+		"claude-sonnet-5-5": map[string]any{"type": "between_tools"},
+		"claude-haiku-5-5":  map[string]any{"type": "disabled"},
+	}
+	for model, wantOff := range offBody {
+		r := resolve(t, "anthropic", model)
+		if !r.Cataloged {
+			t.Fatalf("anthropic/%s should be in the catalog", model)
+		}
+		if r.AnthropicMessages.ThinkingMode != api.AnthropicThinkingAdaptive {
+			t.Errorf("anthropic/%s should use adaptive thinking", model)
+		}
+		if got := r.ThinkingLevels.Supports(api.ReasoningOff); got != (wantOff != nil) {
+			t.Errorf("anthropic/%s supports thinking off = %v", model, got)
+		}
+		for _, level := range []api.ReasoningEffort{api.ReasoningXHigh, api.ReasoningMax} {
+			if !r.ThinkingLevels.Supports(level) {
+				t.Errorf("anthropic/%s should support %s effort", model, level)
+			}
+		}
+
+		for _, effort := range []api.ReasoningEffort{"", api.ReasoningOff, api.ReasoningHigh} {
+			body := build(t, model, effort)
+			for _, field := range []string{"temperature", "top_p", "top_k"} {
+				if _, ok := body[field]; ok {
+					t.Errorf("anthropic/%s (reasoning %q) sent %s", model, effort, field)
+				}
+			}
+			if thinking, ok := body["thinking"].(map[string]any); ok && thinking["type"] == "enabled" {
+				t.Errorf("anthropic/%s (reasoning %q) sent budget thinking", model, effort)
+			}
+		}
+		if wantOff != nil {
+			body := build(t, model, api.ReasoningOff)
+			if fmt.Sprint(body["thinking"]) != fmt.Sprint(wantOff) {
+				t.Errorf("anthropic/%s thinking off sent %v, want %v", model, body["thinking"], wantOff)
+			}
+		}
+	}
+}
+
+// OpenRouter serves the Claude 5.5 family under anthropic/<name>-5.5. Without
+// entries they fall back to the anthropic/* rule: no context window, output
+// limit or price, and thinking off is hidden even for Haiku 5.5, which
+// accepts it.
+func TestOpenRouterClaude55Models(t *testing.T) {
+	build := func(t *testing.T, model string, effort api.ReasoningEffort) map[string]any {
+		t.Helper()
+		r := resolve(t, "openrouter", model)
+		c := openaicompletions.New(openaicompletions.Config{
+			Endpoint:       api.Endpoint{Model: r.RemoteModel},
+			Settings:       r.OpenAICompletions,
+			ThinkingLevels: r.ThinkingLevels,
+			Reasoning:      r.Spec.Reasoning,
+		})
+		body, err := c.BuildRequestBody(
+			[]api.Message{{Role: "user", Content: "Hi"}},
+			&api.Options{ReasoningEffort: effort},
+			false,
+		)
+		if err != nil {
+			t.Fatalf("build %s: %v", model, err)
+		}
+		return body
+	}
+
+	// OpenRouter answers 400 "Reasoning is mandatory for this endpoint and
+	// cannot be disabled." to reasoning.enabled=false on Opus 5.5 and
+	// Sonnet 5.5; Haiku 5.5 accepts it.
+	offSupported := map[string]bool{
+		"anthropic/claude-opus-5.5":   false,
+		"anthropic/claude-sonnet-5.5": false,
+		"anthropic/claude-haiku-5.5":  true,
+	}
+	for model, wantOff := range offSupported {
+		r := resolve(t, "openrouter", model)
+		if !r.Cataloged {
+			t.Fatalf("openrouter/%s should be in the catalog", model)
+		}
+		caps := r.Capabilities()
+		if caps.ContextWindow != 1000000 || caps.MaxOutputTokens != 128000 {
+			t.Errorf("openrouter/%s context/output = %d/%d, want 1000000/128000",
+				model, caps.ContextWindow, caps.MaxOutputTokens)
+		}
+		if r.Spec.Cost == nil {
+			t.Errorf("openrouter/%s should carry a price", model)
+		}
+		if r.OpenAICompletions.CacheControlFormat != "anthropic" {
+			t.Errorf("openrouter/%s should use anthropic cache_control", model)
+		}
+		if got := r.ThinkingLevels.Supports(api.ReasoningOff); got != wantOff {
+			t.Errorf("openrouter/%s supports thinking off = %v, want %v", model, got, wantOff)
+		}
+
+		low := build(t, model, api.ReasoningLow)
+		if fmt.Sprint(low["reasoning"]) != fmt.Sprint(map[string]any{"effort": "low"}) {
+			t.Errorf("openrouter/%s low effort sent %v", model, low["reasoning"])
+		}
+		if wantOff {
+			off := build(t, model, api.ReasoningOff)
+			if fmt.Sprint(off["reasoning"]) != fmt.Sprint(map[string]any{"enabled": false}) {
+				t.Errorf("openrouter/%s thinking off sent %v", model, off["reasoning"])
+			}
+		}
 	}
 }

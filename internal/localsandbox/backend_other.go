@@ -6,8 +6,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Tencent/WeKnora/internal/localsandbox/core"
-	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/JORDYNing/KnowBase/internal/localsandbox/core"
+	"github.com/JORDYNing/KnowBase/internal/logger"
 )
 
 // NewBackend has no implementation outside macOS and Windows.

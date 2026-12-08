@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Tencent/WeKnora/cli/internal/compat"
-	sdk "github.com/Tencent/WeKnora/client"
+	"github.com/JORDYNing/KnowBase/cli/internal/compat"
+	sdk "github.com/JORDYNing/KnowBase/client"
 )
 
 type fakeProbeClient struct {
