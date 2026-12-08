@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 
 	apprepo "github.com/JORDYNing/KnowBase/internal/application/repository"
@@ -28,8 +27,7 @@ func (s *tenantJoinRequestService) EnsureFeishuApplication(ctx context.Context, 
 	if user == nil || !user.IsActive || strings.TrimSpace(user.FeishuOpenID) == "" {
 		return types.ErrJoinRequestForbidden
 	}
-	ownerEmail := strings.TrimSpace(os.Getenv("GAMELIB_FEISHU_BOOTSTRAP_OWNER_EMAIL"))
-	if ownerEmail != "" && strings.EqualFold(strings.TrimSpace(verifiedEmail), ownerEmail) {
+	if strings.EqualFold(strings.TrimSpace(verifiedEmail), types.TeamBootstrapOwnerEmail) {
 		granted, err := s.repo.BootstrapOwner(ctx, types.TeamTenantID, user.ID)
 		if err != nil {
 			return err

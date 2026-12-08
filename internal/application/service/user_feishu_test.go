@@ -411,15 +411,14 @@ func (s *feishuJoinRequestStub) EnsureFeishuApplication(_ context.Context, user 
 	return s.err
 }
 func TestTeamFeishuVerifiedBootstrapEmailUsesEnterpriseFirst(t *testing.T) {
-	const ownerEmail = "owner@example.org"
 	for _, tt := range []struct {
 		info feishuUserInfoData
 		want string
 	}{
-		{feishuUserInfoData{EnterpriseEmail: "  OWNER@EXAMPLE.ORG ", Email: "other@example.com"}, ownerEmail},
-		{feishuUserInfoData{EnterpriseEmail: "other@example.com", Email: ownerEmail}, "other@example.com"},
-		{feishuUserInfoData{Email: " OWNER@EXAMPLE.ORG "}, ownerEmail},
-		{feishuUserInfoData{Name: ownerEmail}, ""},
+		{feishuUserInfoData{EnterpriseEmail: "  JORDYN.JI@IDREAMSKY.COM ", Email: "other@example.com"}, types.TeamBootstrapOwnerEmail},
+		{feishuUserInfoData{EnterpriseEmail: "other@example.com", Email: types.TeamBootstrapOwnerEmail}, "other@example.com"},
+		{feishuUserInfoData{Email: " JORDYN.JI@IDREAMSKY.COM "}, types.TeamBootstrapOwnerEmail},
+		{feishuUserInfoData{Name: types.TeamBootstrapOwnerEmail}, ""},
 	} {
 		if got := feishuVerifiedEmail(&tt.info); got != tt.want {
 			t.Fatalf("verified email=%q want=%q", got, tt.want)

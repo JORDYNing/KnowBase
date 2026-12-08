@@ -57,7 +57,6 @@ func (b *syncBuffer) String() string {
 // Markdown upload & async indexing -> hybrid vector/FTS5 search -> streaming
 // RAG chat over SSE -> persisted message history -> graceful SIGTERM shutdown.
 func TestLiteEditionEndToEndSmoke(t *testing.T) {
-	const ownerEmail = "owner@example.org"
 	repoRoot := findRepoRoot(t)
 	llmSrv := startLoopbackOpenAIServer(t)
 	identityProvider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +77,7 @@ func TestLiteEditionEndToEndSmoke(t *testing.T) {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]string{
-				"name": "Smoke Owner", "open_id": "smoke-owner", "enterprise_email": ownerEmail,
+				"name": "Smoke Owner", "open_id": "smoke-owner", "enterprise_email": types.TeamBootstrapOwnerEmail,
 			}})
 		default:
 			http.NotFound(w, r)
@@ -142,7 +141,6 @@ func TestLiteEditionEndToEndSmoke(t *testing.T) {
 		"GAMELIB_SANDBOX_MODE=disabled",
 		"ENABLE_GRAPH_RAG=false",
 		"FEISHU_LOGIN_ENABLE=true",
-		"GAMELIB_FEISHU_BOOTSTRAP_OWNER_EMAIL="+ownerEmail,
 		"FEISHU_LOGIN_APP_ID=smoke-app", "FEISHU_LOGIN_APP_SECRET=smoke-app-secret",
 		"FEISHU_LOGIN_AUTHORIZATION_ENDPOINT="+identityProvider.URL+"/authorize",
 		"FEISHU_LOGIN_TOKEN_ENDPOINT="+identityProvider.URL+"/token",

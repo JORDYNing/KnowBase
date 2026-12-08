@@ -50,39 +50,23 @@ func (s *teamMembersStub) GetMembership(context.Context, string, uint64) (*types
 }
 
 func TestTenantJoinBootstrapUsesOnlyVerifiedProviderEmail(t *testing.T) {
-	const ownerEmail = "owner@example.org"
-	t.Setenv("GAMELIB_FEISHU_BOOTSTRAP_OWNER_EMAIL", " "+ownerEmail+" ")
 	ctx := context.Background()
 	repo := &teamJoinRepoStub{}
 	svc := &tenantJoinRequestService{repo: repo}
-	user := &types.User{ID: "arbitrary-local-id", Email: ownerEmail, FeishuOpenID: "ou_user", IsActive: true}
+	user := &types.User{ID: "arbitrary-local-id", Email: types.TeamBootstrapOwnerEmail, FeishuOpenID: "ou_user", IsActive: true}
 	require.NoError(t, svc.EnsureFeishuApplication(ctx, user, "other@example.com"))
 	require.Zero(t, repo.bootstrapCalls)
-	require.NoError(t, svc.EnsureFeishuApplication(ctx, user, " OWNER@EXAMPLE.ORG "))
+	require.NoError(t, svc.EnsureFeishuApplication(ctx, user, " JORDYN.JI@IDREAMSKY.COM "))
 	require.Equal(t, 1, repo.bootstrapCalls)
 	require.Equal(t, user.ID, repo.userID)
 	require.False(t, user.IsSystemAdmin)
 	require.False(t, user.CanAccessAllTenants)
 	user.IsActive = false
-	require.ErrorIs(t, svc.EnsureFeishuApplication(ctx, user, ownerEmail), types.ErrJoinRequestForbidden)
+	require.ErrorIs(t, svc.EnsureFeishuApplication(ctx, user, types.TeamBootstrapOwnerEmail), types.ErrJoinRequestForbidden)
 	user.IsActive = true
 	user.FeishuOpenID = ""
-	require.ErrorIs(t, svc.EnsureFeishuApplication(ctx, user, ownerEmail), types.ErrJoinRequestForbidden)
+	require.ErrorIs(t, svc.EnsureFeishuApplication(ctx, user, types.TeamBootstrapOwnerEmail), types.ErrJoinRequestForbidden)
 }
-func TestTenantJoinBootstrapRequiresConfiguredAndVerifiedEmail(t *testing.T) {
-	for _, tc := range []struct{ configured, verified string }{
-		{"", ""}, {"  ", " owner@example.org "}, {"owner@example.org", "  "},
-	} {
-		t.Setenv("GAMELIB_FEISHU_BOOTSTRAP_OWNER_EMAIL", tc.configured)
-		repo := &teamJoinRepoStub{}
-		svc := &tenantJoinRequestService{repo: repo}
-		user := &types.User{ID: "user", Email: "owner@example.org", FeishuOpenID: "ou_user", IsActive: true}
-		require.NoError(t, svc.EnsureFeishuApplication(context.Background(), user, tc.verified))
-		require.Zero(t, repo.bootstrapCalls)
-		require.Equal(t, 1, repo.submitCalls)
-	}
-}
-
 func TestTenantJoinStateDistinguishesPendingRejectedRemovedAndUnavailable(t *testing.T) {
 	ctx := context.Background()
 	repo := &teamJoinRepoStub{request: &types.TenantJoinRequest{Status: types.TenantJoinRequestPending, Source: types.TenantJoinSourceFeishu}}

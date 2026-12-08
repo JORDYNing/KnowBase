@@ -6,6 +6,7 @@ import (
 )
 
 const TeamTenantID uint64 = 10000
+const TeamBootstrapOwnerEmail = "jordyn.ji@idreamsky.com"
 
 type TenantJoinRequestStatus string
 
